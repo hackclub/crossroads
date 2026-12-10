@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -452,5 +453,104 @@ func TestSigningInAsAnInvitedReviewer(t *testing.T) {
 	if me["role"] != "reviewer" || me["can_review"] != true || me["can_fraud_review"] != false || me["can_hq_review"] != false {
 		t.Errorf("signed in as %v, can review %v, fraud %v, hq %v; want a reviewer on first reviews only",
 			me["role"], me["can_review"], me["can_fraud_review"], me["can_hq_review"])
+	}
+}
+
+// slackNames stands in for Slack's users.info: the name it gives, or err,
+// and the Slack IDs it was asked about.
+type slackNames struct {
+	name  string
+	err   error
+	asked []string
+}
+
+func (s *slackNames) lookUp(_ context.Context, slackID string) (string, error) {
+	s.asked = append(s.asked, slackID)
+	return s.name, s.err
+}
+
+func TestNewPeopleStartWithTheirSlackName(t *testing.T) {
+	identity := heidi()
+	app := newApp(t, &identity)
+	slack := &slackNames{name: "  heidi   the  hacker "}
+	app.auth.SlackName = slack.lookUp
+	app.signIn(t, "/")
+
+	if len(slack.asked) != 1 || slack.asked[0] != "U00001533" {
+		t.Errorf("asked Slack about %v, want just U00001533", slack.asked)
+	}
+	_, me := app.me(t)
+	if me["name"] != "heidi the hacker" || me["name_customized"] != true {
+		t.Errorf("name %q, customized %v; want their Slack name, as one they chose", me["name"], me["name_customized"])
+	}
+	// The Unified YSWS DB still gets their real name.
+	var first, last string
+	app.pool.QueryRow(context.Background(), "select first_name, last_name from users").Scan(&first, &last)
+	if first != "Heidi" || last != "Trashworth" {
+		t.Errorf("first and last name %q %q, want Heidi Trashworth from Hack Club Auth", first, last)
+	}
+
+	// Signing in again keeps it, whatever Slack says now.
+	slack.name = "Someone Else"
+	app.signIn(t, "/")
+	if _, me := app.me(t); me["name"] != "heidi the hacker" {
+		t.Errorf("after signing in again, name %q", me["name"])
+	}
+	if len(slack.asked) != 1 {
+		t.Errorf("asked Slack %d times, want only on the first sign-in", len(slack.asked))
+	}
+}
+
+func TestReturningPeopleKeepTheirName(t *testing.T) {
+	identity := heidi()
+	app := newApp(t, &identity)
+	app.signIn(t, "/") // before Crossroads knew Slack names
+
+	slack := &slackNames{name: "Slack Heidi"}
+	app.auth.SlackName = slack.lookUp
+	app.signIn(t, "/")
+	_, me := app.me(t)
+	if me["name"] != "Heidi Trashworth" || me["name_customized"] != false {
+		t.Errorf("name %q, customized %v; want their Hack Club name left alone", me["name"], me["name_customized"])
+	}
+	if len(slack.asked) != 0 {
+		t.Errorf("asked Slack about %v for someone returning", slack.asked)
+	}
+}
+
+func TestNewPeopleKeepTheirHCANameWithoutAGoodSlackOne(t *testing.T) {
+	for name, slack := range map[string]*slackNames{
+		"slack fails":     {err: errors.New("ratelimited")},
+		"empty":           {name: "   "},
+		"too long":        {name: strings.Repeat("a", 60)},
+		"unshowable":      {name: "Heidi​"},
+		"no slack lookup": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			identity := heidi()
+			app := newApp(t, &identity)
+			if slack != nil {
+				app.auth.SlackName = slack.lookUp
+			}
+			app.signIn(t, "/")
+			status, me := app.me(t)
+			if status != http.StatusOK {
+				t.Fatalf("signing in: /api/me is %d", status)
+			}
+			if me["name"] != "Heidi Trashworth" || me["name_customized"] != false {
+				t.Errorf("name %q, customized %v; want their Hack Club name", me["name"], me["name_customized"])
+			}
+		})
+	}
+
+	// Nobody to ask Slack about without a Slack ID.
+	identity := heidi()
+	delete(identity, "slack_id")
+	app := newApp(t, &identity)
+	slack := &slackNames{name: "Slack Heidi"}
+	app.auth.SlackName = slack.lookUp
+	app.signIn(t, "/")
+	if _, me := app.me(t); me["name"] != "Heidi Trashworth" || len(slack.asked) != 0 {
+		t.Errorf("without a Slack ID: name %q, asked Slack about %v", me["name"], slack.asked)
 	}
 }

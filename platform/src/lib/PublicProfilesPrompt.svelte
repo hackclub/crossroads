@@ -50,7 +50,7 @@
 			<span>Your name</span>
 			<input bind:value={draft} maxlength="50" required autocomplete="nickname" />
 		</label>
-		<p class="small muted">This is the name everyone will see. Your legal name stays on your Hack Club account.</p>
+		<p class="small muted">This is the name everyone will see.</p>
 		{#if error}<p class="callout warn small" role="alert">{error}</p>{/if}
 		<div class="row actions">
 			<span class="spacer"></span>

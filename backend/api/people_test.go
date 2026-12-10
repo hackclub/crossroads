@@ -346,3 +346,119 @@ func TestEveryonesProjects(t *testing.T) {
 		t.Errorf("an unknown sort: %d, want 400", status)
 	}
 }
+
+func TestProfilesArePrivateUntilPublic(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	admin := e.newAdmin(t)
+	viewer := e.newUser(t, "UVIEWER")
+	ada, ship := e.shipFor(t, "UADA", 3)
+	e.approveAllTheWay(t, reviewer, ship)
+	adas := "/api/people/" + itoa(ada.ID)
+
+	type me struct {
+		ProfilePublic *bool `json:"profile_public"`
+	}
+	publicNow := func() bool {
+		t.Helper()
+		var m me
+		// The session loads them afresh each request; so does this.
+		e.mustCall(t, e.reload(t, ada), http.StatusOK, "GET", "/api/me", nil, &m)
+		if m.ProfilePublic == nil {
+			t.Fatal("/api/me has no profile_public")
+		}
+		return *m.ProfilePublic
+	}
+	// Whether Ada is on each list other people see.
+	listed := func() map[string]bool {
+		t.Helper()
+		on := map[string]bool{}
+		var people []personCard
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people", nil, &people)
+		for _, p := range people {
+			if p.ID == ada.ID {
+				on["people"] = true
+			}
+		}
+		var projects []projectTile
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people/projects", nil, &projects)
+		for _, p := range projects {
+			if p.Owner.ID == ada.ID {
+				on["projects"] = true
+			}
+		}
+		var random struct{ ID int64 }
+		status := e.call(t, viewer, "GET", "/api/people/random", nil, &random)
+		if status == http.StatusOK && random.ID == ada.ID {
+			on["random"] = true
+		}
+		var train []featuredProject
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/featured-projects", nil, &train)
+		for _, p := range train {
+			if p.Owner.ID == ada.ID {
+				on["featured"] = true
+			}
+		}
+		return on
+	}
+
+	// Private to start with: on no list, and nobody else can see or report it.
+	if publicNow() {
+		t.Error("profile_public is true before going public")
+	}
+	if on := listed(); len(on) != 0 {
+		t.Errorf("a private profile is listed: %v", on)
+	}
+	// Nobody else to pick, either.
+	e.mustCall(t, viewer, http.StatusNotFound, "GET", "/api/people/random", nil, nil)
+	e.mustCall(t, viewer, http.StatusNotFound, "GET", adas, nil, nil)
+	e.mustCall(t, viewer, http.StatusNotFound, "POST", adas+"/report", map[string]string{"reason": "Rude words"}, nil)
+	var reports int
+	e.pool.QueryRow(context.Background(), "select count(*) from profile_reports where user_id = $1", ada.ID).Scan(&reports)
+	if reports != 0 {
+		t.Errorf("%d reports of a private profile, want 0", reports)
+	}
+	// Except them, and admins.
+	var p profile
+	e.mustCall(t, ada, http.StatusOK, "GET", adas, nil, &p)
+	if !p.Mine || len(p.Projects) != 1 {
+		t.Errorf("their own private profile: %+v", p)
+	}
+	e.mustCall(t, admin, http.StatusOK, "GET", adas, nil, nil)
+
+	// Going public: the answer is /me, now public.
+	var after me
+	e.mustCall(t, ada, http.StatusOK, "POST", "/api/me/profile-public", map[string]any{}, &after)
+	if after.ProfilePublic == nil || !*after.ProfilePublic {
+		t.Errorf("going public answered profile_public %v, want true", after.ProfilePublic)
+	}
+	if !publicNow() {
+		t.Error("profile_public is false after going public")
+	}
+	var first time.Time
+	e.pool.QueryRow(context.Background(), "select profile_public_at from users where id = $1", ada.ID).Scan(&first)
+
+	on := listed()
+	for _, list := range []string{"people", "projects", "random", "featured"} {
+		if !on[list] {
+			t.Errorf("public now, but not on %s: %v", list, on)
+		}
+	}
+	var seen profile
+	e.mustCall(t, viewer, http.StatusOK, "GET", adas, nil, &seen)
+	if seen.ID != ada.ID || seen.Mine {
+		t.Errorf("their public profile, to someone else: %+v", seen)
+	}
+	e.mustCall(t, viewer, http.StatusOK, "POST", adas+"/report", map[string]string{"reason": "Rude words"}, nil)
+
+	// Going public again is fine and keeps when they first did.
+	e.mustCall(t, ada, http.StatusOK, "POST", "/api/me/profile-public", map[string]any{}, nil)
+	var again time.Time
+	e.pool.QueryRow(context.Background(), "select profile_public_at from users where id = $1", ada.ID).Scan(&again)
+	if first.IsZero() || !again.Equal(first) {
+		t.Errorf("profile_public_at %v after going public again, want %v", again, first)
+	}
+	if !publicNow() {
+		t.Error("profile_public is false after going public twice")
+	}
+}
