@@ -61,6 +61,9 @@ type API struct {
 	// Where Tickets, Please posts the top reviewers on Sundays and Wednesdays
 	// (reviewleaders.go). Empty turns the post off.
 	ReviewChannel string
+	// Where Tickets, Please says a profile was reported (profilebox.go).
+	// Empty, or no Slack, and reports only show in the admin page.
+	ReportsChannel string
 	// Robert, Hack Club's Fraud Squad (robert.go). Nil keeps the fraud check
 	// to Crossroads' own fraud reviewers. RobertWebhookSecret checks Robert's
 	// webhooks; empty turns the endpoint off.
@@ -96,6 +99,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Use(auth.RequireUser)
 	r.Get("/me", a.me)
 	r.Patch("/me", a.updateMe)
+	r.Put("/me/profile-box", a.setProfileBox) // profilebox.go
+	r.Put("/me/corkboard", a.setCorkboard)
 	r.Get("/hackatime/projects", a.listHackatimeProjects)
 	r.Get("/community", a.community)
 	r.Get("/event-poll", a.eventPoll)
@@ -115,17 +120,21 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Post("/submissions/{submissionID}/recount", a.recount)
 		})
 	})
-	// Profiles: anyone's projects, as other people see them (people.go). A
-	// profile is open to anyone signed in with its link; the list of everyone
-	// is only for admins until it's opened up.
-	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/people", a.listPeople)
+	// Profiles: anyone's projects, as other people see them (people.go),
+	// and the list of everyone, for anyone signed in.
+	r.Get("/people", a.listPeople)
+	r.Get("/people/random", a.randomPerson)
+	r.Get("/people/projects", a.listPublicProjects)
 	r.Get("/people/{userID}", a.getPerson)
+	r.Post("/people/{userID}/report", a.reportProfile)
 	r.Get("/boxes", a.listBoxes)
 	r.Post("/boxes/{boxID}/open", a.openBox)
 	r.Get("/box-types", a.listBoxTypes)
 	r.Get("/special-stamps", a.listSpecialStamps)
 	r.Post("/special-stamps/claims", a.claimSpecialStamp)
 	r.Post("/special-stamps/{stampID}/placement", a.placeStamp)
+	r.Delete("/special-stamps/{stampID}/placement", a.unplaceStamp)
+	r.Get("/featured-projects", a.featuredProjects)
 	r.Post("/special-stamps/{stampID}/shop-item", a.stickCoupon)
 	r.Delete("/special-stamps/{stampID}/shop-item", a.peelCoupon)
 	r.Post("/special-stamps/{stampID}/seen", a.seeSpecialStamp)
@@ -166,6 +175,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/projects/{projectID}", a.latestShip)
 		r.Put("/projects/{projectID}/resubmit-block", a.setResubmitBlock)
 		r.Patch("/projects/{projectID}", a.reviewerEditProject)
+		r.Post("/projects/{projectID}/excellence", a.awardExcellence)
+		r.Delete("/projects/{projectID}/excellence", a.revokeExcellence)
 		r.Put("/users/{userID}/note", a.setReviewerNote)
 		r.Get("/templates", a.listFeedbackTemplates)
 		r.Post("/templates", a.createFeedbackTemplate)
@@ -176,6 +187,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Get("/activity", a.adminActivity)
 		r.Get("/users", a.adminListUsers)
+		r.Get("/profile-reports", a.adminProfileReports)
+		r.Post("/profile-reports/resolve", a.adminResolveProfileReports)
 		r.Patch("/users/{userID}", a.adminUpdateUser)
 		r.Get("/review-settings", a.adminGetReviewSettings)
 		r.Get("/reviewer-stats", a.adminReviewerStats)

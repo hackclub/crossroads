@@ -264,6 +264,87 @@ func TestSendingBack(t *testing.T) {
 	}
 }
 
+func TestSendingBackToTheQueue(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+	_, id := e.shipFor(t, "U1", 3)
+	e.decide(t, reviewer, id, map[string]any{"action": "approve", "feedback": "great"})
+
+	if status, _ := e.decide(t, hq, id, map[string]any{"action": "reject", "feedback": "no", "to_queue": true}); status != http.StatusUnprocessableEntity {
+		t.Errorf("to_queue on a rejection: got %d, want 422", status)
+	}
+	status, result := e.decide(t, hq, id, map[string]any{"action": "send_back", "internal_notes": "needs a second opinion", "to_queue": true})
+	if status != http.StatusOK || result.Submission.Status != "pending" || result.Submission.ReviewerID != nil || result.Submission.InternalNotes != nil {
+		t.Fatalf("sending back to the queue: got %d %+v", status, result.Submission)
+	}
+	// Nobody's in particular: it's an ordinary ship in the queue, and
+	// anyone's Next can give it.
+	other := e.newStageReviewer(t, "UOTHER", true, false, false)
+	var q queueResponse
+	e.mustCall(t, other, http.StatusOK, "GET", "/api/review/queue?stage=review", nil, &q)
+	if len(q.Items) != 1 || q.Items[0].Returned != nil {
+		t.Fatalf("queue: %+v", q.Items)
+	}
+	var next struct {
+		SubmissionID int64 `json:"submission_id"`
+	}
+	e.mustCall(t, other, http.StatusOK, "POST", "/api/review/next", map[string]any{"stage": "review"}, &next)
+	if next.SubmissionID != id {
+		t.Errorf("someone else's Next gave %d, want %d", next.SubmissionID, id)
+	}
+	status, result = e.decide(t, other, id, map[string]any{"action": "approve"})
+	if status != http.StatusOK || result.Submission.Status != "awaiting_hq" {
+		t.Errorf("a fresh review: got %d %q", status, result.Submission.Status)
+	}
+	if got := e.eventKinds(t, hq, id); !slices.Equal(got, []string{"approval", "sent_back", "approval"}) {
+		t.Errorf("events are %v", got)
+	}
+}
+
+func TestHQSendsToTheFraudCheck(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
+	fraud := e.newStageReviewer(t, "UFRAUD", false, true, false)
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+	user, id := e.shipFor(t, "U1", 3)
+	e.decide(t, reviewer, id, map[string]any{"action": "approve", "feedback": "great"})
+
+	// Only HQ, only at sign-off, and only saying why.
+	if status, _ := e.decide(t, hq, id, map[string]any{"action": "fraud_check"}); status != http.StatusUnprocessableEntity {
+		t.Errorf("without a reason: got %d, want 422", status)
+	}
+	if status, _ := e.decide(t, fraud, id, map[string]any{"action": "fraud_check", "internal_notes": "look"}); status != http.StatusForbidden {
+		t.Errorf("a fraud reviewer at HQ's stage: got %d, want 403", status)
+	}
+	status, result := e.decide(t, hq, id, map[string]any{"action": "fraud_check", "internal_notes": "the commits look copied"})
+	if status != http.StatusOK || result.Submission.Status != "fraud_check" || *result.Submission.ApprovedSeconds != 3*3600 {
+		t.Fatalf("sending to the fraud check: got %d %+v", status, result.Submission)
+	}
+	d := e.detail(t, fraud, id)
+	if !slices.Contains(d.Submission.FraudReasons, "hq") || d.Stage != "fraud" || !d.CanDecide {
+		t.Errorf("fraud reasons %v, stage %q, can decide %v", d.Submission.FraudReasons, d.Stage, d.CanDecide)
+	}
+	if status, _ := e.decide(t, hq, id, map[string]any{"action": "fraud_check", "internal_notes": "again"}); status != http.StatusForbidden {
+		t.Errorf("sending it again from the fraud check: got %d, want 403", status)
+	}
+
+	// The fraud check decides it as usual, and it comes back to HQ.
+	status, result = e.decide(t, fraud, id, map[string]any{"action": "approve", "approved_seconds": 2 * 3600, "deflation_reason": "one day copied"})
+	if status != http.StatusOK || result.Submission.Status != "awaiting_hq" {
+		t.Fatalf("fraud pass: got %d %q", status, result.Submission.Status)
+	}
+	if e.stamps(t, user) != 0 {
+		t.Error("paid before HQ signed off")
+	}
+	if status, result = e.decide(t, hq, id, map[string]any{"action": "approve"}); status != http.StatusOK || result.StampsPaid != 20 {
+		t.Errorf("sign-off: got %d, paid %d, want 20", status, result.StampsPaid)
+	}
+	if got := e.eventKinds(t, hq, id); !slices.Equal(got, []string{"approval", "internal_comment", "flagged", "fraud_pass", "final_approval"}) {
+		t.Errorf("events are %v", got)
+	}
+}
+
 func TestRejectingAtTheFraudCheck(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)

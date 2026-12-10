@@ -1,12 +1,18 @@
 <script>
 	import { onMount } from 'svelte';
 	import { api, get } from '../api.js';
-	import { date } from '../format.js';
+	import { date, money } from '../format.js';
+
+	const KINDS = { physical: 'physical', stipend: 'stipend', grant: 'grant', ticket: 'rail pass', price_lock: 'price lock' };
+	const kindLabel = (k) => KINDS[k] ?? k;
 
 	let status = $state('pending');
+	let kind = $state('');
+	let sort = $state('id');
 	let orders = $state([]);
 	let notes = $state({});
 	let msg = $state(null);
+	let busy = $state(false);
 
 	async function load() {
 		try {
@@ -17,15 +23,54 @@
 	}
 	onMount(load);
 
-	async function set(o, s) {
-		if (s === 'cancelled' && !confirm(`Cancel order #${o.id}? ${o.user.name} gets ${o.price} tickets back.`)) return;
+	// One row per order, except that a person's pending grants stack into one
+	// row, so they're sent as a single grant. The stack sits where its first
+	// order would.
+	const rows = $derived.by(() => {
+		const out = [];
+		const stacks = new Map();
+		for (const o of orders) {
+			if (kind && o.item.kind !== kind) continue;
+			if (o.status === 'pending' && o.item.kind === 'grant') {
+				let row = stacks.get(o.user.id);
+				if (!row) {
+					row = { key: `grants-${o.user.id}`, kind: 'grant', user: o.user, orders: [] };
+					stacks.set(o.user.id, row);
+					out.push(row);
+				}
+				row.orders.push(o);
+			} else {
+				out.push({ key: `order-${o.id}`, kind: o.item.kind, user: o.user, orders: [o] });
+			}
+		}
+		if (sort === 'kind') {
+			out.sort((a, b) => kindLabel(a.kind).localeCompare(kindLabel(b.kind)) || a.orders[0].id - b.orders[0].id);
+		}
+		return out;
+	});
+
+	const sum = (os, f) => os.reduce((n, o) => n + (f(o) ?? 0), 0);
+
+	async function set(row, s) {
+		const os = row.orders;
+		const ids = os.map((o) => `#${o.id}`).join(', ');
+		const refund = os[0].status === 'fulfilled';
+		const verb = refund ? 'Refund' : 'Cancel';
+		if (s === 'cancelled' && !confirm(`${verb} order${os.length > 1 ? 's' : ''} ${ids}? ${row.user.name} gets ${sum(os, (o) => o.price)} tickets back.${refund ? ' It was already fulfilled, so get back anything that was sent first.' : ''}`)) return;
 		msg = null;
+		busy = true;
+		let done = 0;
 		try {
-			await api('PATCH', `/admin/orders/${o.id}`, { status: s, notes: notes[o.id] || undefined });
-			msg = { tone: 'good', text: `Order #${o.id} ${s}.` };
-			await load();
+			for (const o of os) {
+				await api('PATCH', `/admin/orders/${o.id}`, { status: s, notes: notes[row.key] || undefined });
+				done++;
+			}
+			msg = { tone: 'good', text: `Order${os.length > 1 ? 's' : ''} ${ids} ${refund ? 'refunded' : s}.` };
 		} catch (e) {
-			msg = { tone: 'warn', text: e.message };
+			msg = { tone: 'warn', text: done ? `${done} of ${os.length} orders ${s}, then: ${e.message}` : e.message };
+		} finally {
+			busy = false;
+			await load();
 		}
 	}
 	const address = (a) => (a ? [a.name, a.line_1, a.line_2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', ') : '–');
@@ -36,27 +81,54 @@
 		<select bind:value={status} onchange={load} style="max-width: 180px" aria-label="Status">
 			<option value="pending">Pending</option><option value="fulfilled">Fulfilled</option><option value="cancelled">Cancelled</option><option value="">All</option>
 		</select>
+		<select bind:value={kind} style="max-width: 180px" aria-label="Type">
+			<option value="">All types</option>
+			{#each Object.entries(KINDS) as [k, label]}<option value={k}>{label}</option>{/each}
+		</select>
+		<select bind:value={sort} style="max-width: 180px" aria-label="Sort">
+			<option value="id">Sort by order #</option><option value="kind">Sort by type</option>
+		</select>
 	</div>
 	{#if msg}<p class="callout {msg.tone} small">{msg.text}</p>{/if}
-	{#if orders.length}
+	{#if rows.length}
 		<div class="card table-wrap">
 			<table>
-				<thead><tr><th>#</th><th>Who</th><th>Item</th><th>Paid</th><th>Ordered</th><th>Ship to</th><th>Status</th><th></th></tr></thead>
+				<thead><tr><th>#</th><th>Who</th><th>Type</th><th>Item</th><th>Paid</th><th>Ordered</th><th>Ship to</th><th>Status</th><th></th></tr></thead>
 				<tbody>
-					{#each orders as o}
+					{#each rows as row (row.key)}
+						{@const o = row.orders[0]}
+						{@const stacked = row.orders.length > 1}
 						<tr>
-							<td>{o.id}</td>
-							<td class="small">{o.user.name}<br /><span class="muted">{o.user.email}</span></td>
-							<td>{o.item.name}</td>
-							<td>{o.price}</td>
-							<td class="small">{date(o.created_at)}</td>
+							<td class="small">{row.orders.map((x) => x.id).join(', ')}</td>
+							<td class="small">{row.user.name}<br /><span class="muted">{row.user.email}</span></td>
+							<td class="small">{kindLabel(row.kind)}</td>
+							<td>
+								{#if stacked}
+									{row.orders.length} grants · {money(sum(row.orders, (x) => x.grant_cents))} in all
+									<div class="small muted">
+										{#each row.orders as x}<div>#{x.id} {x.item.name}: {money(x.grant_cents)}</div>{/each}
+									</div>
+								{:else}
+									{o.item.name}{#if o.grant_cents}<div class="small muted">{money(o.grant_cents)}</div>{/if}
+								{/if}
+							</td>
+							<td>{sum(row.orders, (x) => x.price)}</td>
+							<td class="small">{date(o.created_at)}{stacked ? ` – ${date(row.orders.at(-1).created_at)}` : ''}</td>
 							<td class="small">{address(o.shipping_address)}</td>
 							<td class="small">{o.status}{o.notes ? ` · ${o.notes}` : ''}</td>
 							<td>
 								{#if o.status === 'pending'}
 									<div class="stack-sm">
-										<input class="small" placeholder="Notes" bind:value={notes[o.id]} style="padding: 3px 6px" />
-										<div class="row"><button class="btn small primary" onclick={() => set(o, 'fulfilled')}>Fulfilled</button><button class="btn small ghost" onclick={() => set(o, 'cancelled')}>Cancel + refund</button></div>
+										<input class="small" placeholder="Notes" bind:value={notes[row.key]} style="padding: 3px 6px" />
+										<div class="row">
+											<button class="btn small primary" disabled={busy} onclick={() => set(row, 'fulfilled')}>{stacked ? `Fulfill all ${row.orders.length}` : 'Fulfilled'}</button>
+											<button class="btn small ghost" disabled={busy} onclick={() => set(row, 'cancelled')}>{stacked ? 'Cancel all + refund' : 'Cancel + refund'}</button>
+										</div>
+									</div>
+								{:else if o.status === 'fulfilled'}
+									<div class="stack-sm">
+										<input class="small" placeholder="Why refund?" bind:value={notes[row.key]} style="padding: 3px 6px" />
+										<button class="btn small ghost" disabled={busy} onclick={() => set(row, 'cancelled')}>Refund</button>
 									</div>
 								{/if}
 							</td>

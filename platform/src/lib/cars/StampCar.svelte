@@ -46,6 +46,9 @@
 							<a class="where" href="/shop/orders">Used on an order</a>
 						{:else if s.shop_item_id}
 							<a class="where" href="/shop">On something in the shop</a>
+						{:else if s.awarded_project_id}
+							<!-- A Stamp of Excellence taken off: it only goes back on its project. -->
+							<a class="where" href="/projects/{s.awarded_project_id}">Off its project · stick it back on</a>
 						{:else}
 							<span class="where">{effectShort(s.type.effect)} · in your box</span>
 						{/if}

@@ -74,9 +74,9 @@ for update of special_stamps;
 update special_stamps set submission_id = $2 where id = $1;
 
 -- name: PlaceSpecialStamp :one
--- Sticks a stamp from the box onto a project.
+-- Sticks a stamp from the box onto a project, at its own tilt.
 update special_stamps
-set project_id = $2, pos_x = $3, pos_y = $4, rotation = $5, placed_at = now()
+set project_id = $2, pos_x = $3, pos_y = $4, placed_at = now()
 where id = $1
 returning *;
 
@@ -121,8 +121,8 @@ select * from submissions where project_id = $1 and status in ('pending', 'fraud
 for update;
 
 -- name: StickCoupon :one
--- Sticks a coupon on a shop item, from the box or from another item.
-update special_stamps set shop_item_id = $2, rotation = $3, placed_at = now()
+-- Sticks a coupon on a shop item, from the box or from another item, at its own tilt.
+update special_stamps set shop_item_id = $2, placed_at = now()
 where id = $1
 returning *;
 
@@ -157,3 +157,47 @@ where order_id = $1;
 -- Unused coupons on an item that stopped taking them go back in their boxes.
 update special_stamps set shop_item_id = null, placed_at = null
 where shop_item_id = $1 and order_id is null;
+
+-- name: UnplaceSpecialStamp :one
+-- Takes a stamp off its project, back into its owner's box. Only a Stamp of
+-- Excellence comes off (api/featured.go); every other stamp stays put.
+update special_stamps set project_id = null, pos_x = null, pos_y = null, placed_at = null
+where id = $1
+returning *;
+
+-- name: GetReviewerAwardType :one
+-- The stamp type reviewers award (migration 61).
+select * from special_stamp_types where reviewer_award;
+
+-- name: GetProjectAward :one
+-- A project's Stamp of Excellence, and who awarded it.
+select sqlc.embed(special_stamps), users.name as awarded_by_name
+from special_stamps
+left join users on users.id = special_stamps.granted_by
+where special_stamps.awarded_project_id = $1;
+
+-- name: AwardSpecialStamp :one
+-- A Stamp of Excellence, stuck straight onto the project it was awarded to.
+-- It's already where they'll see it, so it doesn't wait to be seen on Home.
+insert into special_stamps (user_id, special_stamp_type_id, granted_by, awarded_project_id,
+    project_id, pos_x, pos_y, placed_at, seen_at)
+values (sqlc.arg(user_id), sqlc.arg(special_stamp_type_id), sqlc.arg(granted_by), sqlc.arg(project_id),
+    sqlc.arg(project_id), sqlc.arg(pos_x), sqlc.arg(pos_y), now(), now())
+returning *;
+
+-- name: RevokeProjectAward :one
+delete from special_stamps where awarded_project_id = $1
+returning *;
+
+-- name: ReturnSpecialStampSupply :exec
+-- Gives one back to a stamp type's supply, for an award taken back.
+update special_stamp_types set issued_count = greatest(issued_count - 1, 0) where id = $1;
+
+-- name: ListStampsOnProjects :many
+-- The stamps stuck on any of these projects, oldest first so newer ones sit
+-- on top, as ListProjectStamps.
+select sqlc.embed(special_stamps), sqlc.embed(special_stamp_types)
+from special_stamps
+join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
+where special_stamps.project_id = any(sqlc.arg(project_ids)::bigint[])
+order by special_stamps.placed_at, special_stamps.id;

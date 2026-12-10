@@ -94,7 +94,7 @@ export class Coupons {
 
 	async stick(stamp, itemId) {
 		this.picking = null;
-		await this.#change(() => api('POST', `/special-stamps/${stamp.id}/shop-item`, { shop_item_id: itemId, rotation: Math.round(Math.random() * 20 - 10) }));
+		await this.#change(() => api('POST', `/special-stamps/${stamp.id}/shop-item`, { shop_item_id: itemId }));
 	}
 
 	async peel(stampId) {

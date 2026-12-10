@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type profile struct {
@@ -13,21 +14,31 @@ type profile struct {
 	Name            string  `json:"name"`
 	SlackID         *string `json:"slack_id"`
 	ApprovedSeconds int     `json:"approved_seconds"`
+	TicketsEarned   int     `json:"tickets_earned"`
 	Mine            bool    `json:"mine"`
+	Collection      []any   `json:"collection"`
 	Projects        []struct {
 		ID              int64  `json:"id"`
 		Name            string `json:"name"`
 		Status          string `json:"status"`
 		ApprovedSeconds int    `json:"approved_seconds"`
 		Stamps          []any  `json:"stamps"`
+		Ships           []struct {
+			Number          int    `json:"number"`
+			Status          string `json:"status"`
+			ApprovedSeconds *int   `json:"approved_seconds"`
+		} `json:"ships"`
 	} `json:"projects"`
 }
 
 type personCard struct {
-	ID              int64  `json:"id"`
-	Name            string `json:"name"`
-	Projects        int    `json:"projects"`
-	ApprovedSeconds int    `json:"approved_seconds"`
+	ID              int64     `json:"id"`
+	Name            string    `json:"name"`
+	Projects        int       `json:"projects"`
+	ApprovedSeconds int       `json:"approved_seconds"`
+	Stamps          int       `json:"stamps"`
+	Tickets         int       `json:"tickets"`
+	JoinedAt        time.Time `json:"joined_at"`
 }
 
 func (e *env) setName(t *testing.T, id int64, name string, customized bool) {
@@ -69,9 +80,19 @@ func TestProfiles(t *testing.T) {
 	if p.Mine || p.ApprovedSeconds != 3*3600 || p.SlackID == nil || *p.SlackID != "UADA" {
 		t.Errorf("profile %+v", p)
 	}
+	if p.TicketsEarned <= 0 || p.Collection == nil {
+		t.Errorf("tickets earned %d, collection %v", p.TicketsEarned, p.Collection)
+	}
 	statuses := map[string]string{}
+	ships := map[string]string{}
 	for _, pr := range p.Projects {
 		statuses[pr.Name] = pr.Status
+		for _, sh := range pr.Ships {
+			ships[pr.Name] += sh.Status
+			if sh.Number != 1 || (sh.Status == "approved") != (sh.ApprovedSeconds != nil) {
+				t.Errorf("%s's ship %+v", pr.Name, sh)
+			}
+		}
 		if pr.Stamps == nil {
 			t.Errorf("%s has no stamps list", pr.Name)
 		}
@@ -84,6 +105,11 @@ func TestProfiles(t *testing.T) {
 		if statuses[name] != status {
 			t.Errorf("%s is %q, want %q", name, statuses[name], status)
 		}
+	}
+
+	// Only approved ships and one in review: not the rejected one.
+	if want := map[string]string{"p-UADA": "approved", "waiting-one": "in_review"}; len(ships) != len(want) || ships["p-UADA"] != want["p-UADA"] || ships["waiting-one"] != want["waiting-one"] {
+		t.Errorf("ships shown %v, want %v", ships, want)
 	}
 
 	// Their own, a name they chose in full.
@@ -104,7 +130,7 @@ func TestProfiles(t *testing.T) {
 func TestFindingPeople(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)
-	viewer := e.newAdmin(t)
+	viewer := e.newUser(t, "UCURIOUS") // anyone signed in, not just admins
 	ada, ship := e.shipFor(t, "UADA", 3)
 	e.setName(t, ada.ID, "Ada Lovelace", false)
 	e.approveAllTheWay(t, reviewer, ship)
@@ -137,8 +163,170 @@ func TestFindingPeople(t *testing.T) {
 		t.Errorf("searching %%: %+v, want only Grace", got)
 	}
 
-	// Hidden from everyone else for now: they get to a profile by its link.
-	if status := e.call(t, e.newUser(t, "UCURIOUS"), "GET", "/api/people", nil, nil); status != http.StatusForbidden {
-		t.Errorf("a participant listing everyone: %d, want 403", status)
+	// Sorted other ways: Grace joined last and has two stamps, Ada none; Ada's
+	// approved ship earned her tickets, Grace's in review hasn't yet.
+	admin := e.newAdmin(t)
+	var olive int64
+	if err := e.pool.QueryRow(context.Background(), "insert into special_stamp_types (name, description, image_url, rarity, effect) values ('Olive', '', '/x.webp', 'common', 'none') returning id").Scan(&olive); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := e.pool.Exec(context.Background(), "insert into special_stamps (user_id, special_stamp_type_id, granted_by) values ($1, $2, $3)", grace.ID, olive, admin.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sorted := func(sort string) []personCard {
+		t.Helper()
+		var out []personCard
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people?sort="+sort, nil, &out)
+		if len(out) != 2 {
+			t.Fatalf("sorted by %s: %+v", sort, out)
+		}
+		return out
+	}
+	if got := sorted("stamps"); got[0].ID != grace.ID || got[0].Stamps != 2 || got[1].Stamps != 0 {
+		t.Errorf("by stamps: %+v, want Grace (2) first", got)
+	}
+	if got := sorted("tickets"); got[0].ID != ada.ID || got[0].Tickets <= 0 || got[1].Tickets != 0 {
+		t.Errorf("by tickets: %+v, want Ada first", got)
+	}
+	if got := sorted("joined"); got[0].ID != grace.ID || !got[0].JoinedAt.After(got[1].JoinedAt) {
+		t.Errorf("by date joined: %+v, want Grace, the newest, first", got)
+	}
+	if got := sorted("hours"); got[0].ID != ada.ID {
+		t.Errorf("by hours: %+v, want Ada first", got)
+	}
+	if status := e.call(t, viewer, "GET", "/api/people?sort=height", nil, nil); status != http.StatusBadRequest {
+		t.Errorf("an unknown sort: %d, want 400", status)
+	}
+}
+
+func TestRandomPerson(t *testing.T) {
+	e := newEnv(t)
+	viewer := e.newUser(t, "UVIEWER")
+	e.createProject(t, viewer, projectNamed("mine", "ht-mine"))
+	ada := e.newUser(t, "UADA")
+	e.createProject(t, ada, projectNamed("adas", "ht-ada"))
+	e.newUser(t, "UBOB") // no projects: nothing to see
+	carol := e.newUser(t, "UCAROL")
+	blocked := e.createProject(t, carol, projectNamed("blocked", "ht-carol"))
+	if _, err := e.pool.Exec(context.Background(), "update projects set resubmit_blocked_at = now() where id = $1", blocked.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// On Ada's profile, there's nobody else: not the viewer, nor Bob or Carol.
+	e.mustCall(t, viewer, http.StatusNotFound, "GET", "/api/people/random?not="+itoa(ada.ID), nil, nil)
+	e.mustCall(t, viewer, http.StatusBadRequest, "GET", "/api/people/random?not=ada", nil, nil)
+
+	dave := e.newUser(t, "UDAVE")
+	e.createProject(t, dave, projectNamed("daves", "ht-dave"))
+	for range 5 {
+		var got struct{ ID int64 }
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people/random?not="+itoa(ada.ID), nil, &got)
+		if got.ID != dave.ID {
+			t.Fatalf("random person %d, want Dave (%d)", got.ID, dave.ID)
+		}
+	}
+	// Without not, Ada or Dave, never the viewer.
+	for range 10 {
+		var got struct{ ID int64 }
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people/random", nil, &got)
+		if got.ID != ada.ID && got.ID != dave.ID {
+			t.Fatalf("random person %d, want Ada or Dave", got.ID)
+		}
+	}
+}
+
+type projectTile struct {
+	ID              int64  `json:"id"`
+	Name            string `json:"name"`
+	Status          string `json:"status"`
+	ApprovedSeconds int    `json:"approved_seconds"`
+	Ships           int    `json:"ships"`
+	Stamps          []any  `json:"stamps"`
+	Owner           struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"owner"`
+}
+
+func TestEveryonesProjects(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	viewer := e.newUser(t, "UCURIOUS")
+	ada, ship := e.shipFor(t, "UADA", 3)
+	e.setName(t, ada.ID, "Ada Lovelace", false)
+	e.approveAllTheWay(t, reviewer, ship)
+	grace, _ := e.shipFor(t, "UGRACE", 1) // in review
+	sketch := e.createProject(t, grace, projectNamed("sketch", "ht-sketch"))
+	carol := e.newUser(t, "UCAROL")
+	blocked := e.createProject(t, carol, projectNamed("blocked", "ht-carol"))
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, "update projects set resubmit_blocked_at = now() where id = $1", blocked.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Two stamps stuck on Grace's sketch.
+	admin := e.newAdmin(t)
+	var olive int64
+	if err := e.pool.QueryRow(ctx, "insert into special_stamp_types (name, description, image_url, rarity, effect) values ('Olive', '', '/x.webp', 'common', 'none') returning id").Scan(&olive); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := e.pool.Exec(ctx, "insert into special_stamps (user_id, special_stamp_type_id, granted_by, project_id, pos_x, pos_y, placed_at) values ($1, $2, $3, $4, 0.5, 0.5, now())", grace.ID, olive, admin.ID, sketch.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	list := func(query string) []projectTile {
+		t.Helper()
+		var out []projectTile
+		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people/projects"+query, nil, &out)
+		return out
+	}
+	names := func(tiles []projectTile) string {
+		var n []string
+		for _, p := range tiles {
+			n = append(n, p.Name)
+		}
+		return strings.Join(n, ",")
+	}
+
+	// The most approved hours first; not the hard-rejected one.
+	all := list("")
+	if got := names(all); got != "p-UADA,sketch,p-UGRACE" && got != "p-UADA,p-UGRACE,sketch" {
+		t.Fatalf("everyone's projects: %s", got)
+	}
+	adas := all[0]
+	if adas.Status != "approved" || adas.ApprovedSeconds != 3*3600 || adas.Ships != 1 || adas.Owner.ID != ada.ID || adas.Owner.Name != "Ada" {
+		t.Errorf("Ada's project: %+v", adas)
+	}
+	for _, p := range all {
+		switch p.Name {
+		case "p-UGRACE":
+			if p.Status != "in_review" || p.Ships != 1 || p.ApprovedSeconds != 0 {
+				t.Errorf("Grace's shipped project: %+v", p)
+			}
+		case "sketch":
+			if p.Status != "building" || p.Ships != 0 || len(p.Stamps) != 2 {
+				t.Errorf("Grace's sketch: %+v", p)
+			}
+		}
+	}
+
+	if got := names(list("?sort=stamps")); !strings.HasPrefix(got, "sketch,") {
+		t.Errorf("by stamps: %s, want the sketch first", got)
+	}
+	if got := names(list("?sort=newest")); !strings.HasPrefix(got, "sketch,") {
+		t.Errorf("newest: %s, want the sketch first", got)
+	}
+	// Grace's ship went in after Ada's; the sketch was never shipped.
+	if got := names(list("?sort=shipped")); got != "p-UGRACE,p-UADA,sketch" {
+		t.Errorf("recently shipped: %s", got)
+	}
+	if got := names(list("?q=sket")); got != "sketch" {
+		t.Errorf("searching sket: %s", got)
+	}
+	if status := e.call(t, viewer, "GET", "/api/people/projects?sort=height", nil, nil); status != http.StatusBadRequest {
+		t.Errorf("an unknown sort: %d, want 400", status)
 	}
 }

@@ -4,9 +4,10 @@
 	import Station from '#lib/Station.svelte';
 	import HomeCar from '#lib/cars/HomeCar.svelte';
 	import BoxTakeover from '#lib/BoxTakeover.svelte';
+	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
 	import { eventPoll, retractVote } from '#lib/eventpoll.svelte.js';
-	import { session, isAdmin } from '#lib/session.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 
 	// Everything starts from what the last visit showed (null the first time),
 	// and onMount asks again.
@@ -90,13 +91,12 @@
 		</section>
 	{/if}
 
-	<section class="stack" data-press>
+	<section class="stack your-projects" data-press>
 		<div class="row between">
 			<h2>Your Projects</h2>
 			<div class="row">
-				<!-- Their projects as other people see them. Admins only until
-				     profiles are finished: the page works for anyone with the link. -->
-				{#if session.me && isAdmin()}<a class="btn car" href="/people/{session.me.id}">Your profile</a>{/if}
+				<!-- Their profile: their projects and stamps as other people see them. -->
+				{#if session.me}<a class="btn car" href="/people/{session.me.id}">Your profile</a>{/if}
 				<a class="btn primary" href="/projects/new">New Project</a>
 			</div>
 		</div>
@@ -122,12 +122,17 @@
 				</a>
 			{/each}
 		{/if}
-		<!-- The list of everyone is only for admins until it's opened up. -->
-		{#if isAdmin()}<p class="small"><a href="/people">See what everyone else is building</a> (admins only for now)</p>{/if}
+		<p class="small"><a href="/people/projects">See what everyone else is building</a></p>
 	</section>
+
+	<!-- Projects reviewers gave the Stamp of Excellence, rolling past. Its
+	     mountains rise up behind the list above. -->
+	<FeaturedTrain />
 </div>
 
 <style>
+	/* Above the featured train's mountains, which start up behind it. */
+	.your-projects { position: relative; z-index: 1; }
 	/* The same size as New Project, in the train car's colours. */
 	.btn.car { background: var(--car-bg); color: #fff; border-radius: 12px; }
 	/* A project row's size with nothing in it yet. Still, not shimmering. */

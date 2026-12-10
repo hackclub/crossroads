@@ -13,6 +13,7 @@
 	import ReviewerPay from '#lib/admin/ReviewerPay.svelte';
 	import BlockedProjects from '#lib/admin/BlockedProjects.svelte';
 	import AuditLog from '#lib/admin/AuditLog.svelte';
+	import ProfileReports from '#lib/admin/ProfileReports.svelte';
 	import Announce from '#lib/admin/Announce.svelte';
 	import EventPollResponses from '#lib/admin/EventPollResponses.svelte';
 	import { track } from '#lib/usage.js';
@@ -23,6 +24,7 @@
 		review: ['Review', ReviewSettings],
 		reviewers: ['Review stats', ReviewerStats],
 		blocked: ["Can't ship again", BlockedProjects],
+		reports: ['Reported profiles', ProfileReports],
 		stats: ['Stats', Stats],
 		poll: ['Event poll', EventPollResponses],
 		orders: ['Orders', Orders],

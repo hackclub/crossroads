@@ -90,6 +90,9 @@ const (
 	// from the real site (api/reviewleaders.go). Other builds post to
 	// testChannel.
 	reviewChannel = "C0CG1SF4FEH"
+	// Where Tickets, Please tells the team a profile was reported, from the
+	// real site (api/profilebox.go). Other builds post to testChannel.
+	maintenanceChannel = "C0CQWH75BH9" // #railroad-maintenance
 )
 
 // The launch sale: from launch on November 6 until 11:59 PM Eastern on
@@ -191,9 +194,9 @@ func main() {
 	} else {
 		log.Print("UNIFIED_AIRTABLE_TOKEN isn't set, so reviews don't check the Unified YSWS DB for double-dipping")
 	}
-	announceChannel, dmRedirect, reviewLeadersChannel := testChannel, testChannel, testChannel
+	announceChannel, dmRedirect, reviewLeadersChannel, reportsChannel := testChannel, testChannel, testChannel, testChannel
 	if strings.TrimSuffix(publicURL, "/") == realSite {
-		announceChannel, dmRedirect, reviewLeadersChannel = stationChannel, "", reviewChannel
+		announceChannel, dmRedirect, reviewLeadersChannel, reportsChannel = stationChannel, "", reviewChannel, maintenanceChannel
 	}
 	// The Slack app's bot token, for posting announcements and DMing people
 	// about their projects. Without it announcements can be drafted but not
@@ -246,6 +249,7 @@ func main() {
 		AnnounceChannel: announceChannel,
 		DMRedirect:      dmRedirect,
 		ReviewChannel:   reviewLeadersChannel,
+		ReportsChannel:  reportsChannel,
 		Cachet:          cachet.New(""),
 
 		Robert:              robertClient,

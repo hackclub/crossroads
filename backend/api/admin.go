@@ -87,7 +87,9 @@ func (f specialStampTypeFields) apply(t *db.SpecialStampType) string {
 	switch {
 	case t.Name == "" || len(t.Name) > 100:
 		return "Give it a name under 100 characters."
-	case t.ImageUrl != nil && !isWebURL(*t.ImageUrl):
+	// Or one of the platform's own stamp pictures, like the Stamp of
+	// Excellence's (migration 61).
+	case t.ImageUrl != nil && !isWebURL(*t.ImageUrl) && !strings.HasPrefix(*t.ImageUrl, "/stamps/"):
 		return "image_url has to start with http:// or https://."
 	case !t.Rarity.Valid():
 		return fmt.Sprintf("rarity has to be one of %v.", db.AllSpecialStampRarityValues())

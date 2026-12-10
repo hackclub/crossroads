@@ -13,6 +13,7 @@
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
+	import ExcellenceAward from '#lib/review/ExcellenceAward.svelte';
 	import CategoryPicker from '#lib/review/CategoryPicker.svelte';
 	import { nextFilters, filtering } from '#lib/review/filters.svelte.js';
 	import UnifiedHistory from '#lib/review/UnifiedHistory.svelte';
@@ -52,6 +53,8 @@
 
 	// The decision form.
 	let action = $state('approve');
+	// Moving the ship to another stage or person, which tells its owner nothing.
+	const sendingOn = $derived(action === 'send_back' || action === 'send_back_queue' || action === 'fraud_check');
 	let approvedHours = $state(0);
 	let feedback = $state('');
 	let notes = $state('');
@@ -321,8 +324,9 @@
 		e.preventDefault();
 		formError = '';
 		// A hard reject is a rejection that stops the project being shipped again.
-		const body = { action: action === 'hard_reject' ? 'reject' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: feedback || undefined, internal_notes: notes || undefined };
+		const body = { action: action === 'hard_reject' ? 'reject' : action === 'send_back_queue' ? 'send_back' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: (!sendingOn && feedback) || undefined, internal_notes: notes || undefined };
 		if (action === 'hard_reject') body.block_resubmit = true;
+		if (action === 'send_back_queue') body.to_queue = true;
 		if (action === 'approve') {
 			const asked = askedSeconds;
 			if (!overriding && asked > maxSeconds) {
@@ -530,6 +534,8 @@
 						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer" data-track="repo">Repo</a>{/if}
 						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
 						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
+						<!-- Hard-rejected projects can't be featured, and nobody awards their own. -->
+						{#if d.excellence || (d.user.id !== session.me.id && !d.resubmit_block)}<ExcellenceAward project={p} bind:excellence={d.excellence} />{/if}
 					</div>
 					<div class="maker small">
 						<strong>{d.user.name}</strong>
@@ -848,7 +854,9 @@
 									<label class="check"><input type="radio" bind:group={action} value="approve" data-track="choice.approve" /> {approveWord}</label>
 									<label class="check" title="They can change the project and ship it again."><input type="radio" bind:group={action} value="reject" data-track="choice.soft-reject" /> Soft reject</label>
 									{#if canHardReject(session.me)}<label class="check" title={canManageRejections(session.me) ? "For fraud: the project can't be shipped again unless HQ or an admin allows it." : "For fraud: HQ or an admin checks it first. Once they agree, the project can't be shipped again; its owner isn't told until then."}><input type="radio" bind:group={action} value="hard_reject" data-track="choice.hard-reject" /> Hard reject</label>{/if}
-									{#if stage !== 'review'}<label class="check" title="Back to {approvedBy}, who approved it, with a note saying what to change."><input type="radio" bind:group={action} value="send_back" data-track="choice.send-back" /> Send back to {approvedBy}</label>{/if}
+									{#if stage !== 'review'}<label class="check" title="Back to {approvedBy}, who approved it, with a note saying what to change."><input type="radio" bind:group={action} value="send_back" data-track="choice.send-back" /> Send back to {approvedBy}</label>
+										<label class="check" title="Back in the review queue for anyone to pick up and review afresh, with a note on its timeline."><input type="radio" bind:group={action} value="send_back_queue" data-track="choice.send-back-queue" /> Send back to the review queue</label>{/if}
+									{#if stage === 'hq'}<label class="check" title="Back to the fraud check, keeping the review, with a note saying what to look at. It comes back here once it passes."><input type="radio" bind:group={action} value="fraud_check" data-track="choice.send-to-fraud" /> Send to the fraud check</label>{/if}
 								</div>
 								{#if action === 'reject'}
 									<p class="small muted">They can change the project and ship it again.</p>
@@ -856,6 +864,10 @@
 									<p class="small muted">For fraud. The project can't be shipped again unless HQ or an admin allows it.</p>
 								{:else if action === 'send_back'}
 									<p class="small muted">It goes back to {approvedBy}'s "Changes requested" list with your note, and their review filled in to change. Anyone can still pick it up if they're away.</p>
+								{:else if action === 'send_back_queue'}
+									<p class="small muted">It goes back in the review queue as a new ship, for anyone to review from scratch. {approvedBy}'s review is cleared; your note stays on its timeline.</p>
+								{:else if action === 'fraud_check'}
+									<p class="small muted">It keeps {approvedBy}'s review and hours. The fraud check passes, cuts or rejects it as usual, then it comes back here for sign-off. Its owner isn't told.</p>
 								{/if}
 								{#if action === 'approve'}
 									<label class="field">
@@ -893,13 +905,13 @@
 									</label>
 								{/if}
 								<label class="field grow">
-									<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
-									<textarea bind:value={notes} data-track="notes" required={action === 'send_back' || action === 'hard_reject'} placeholder={stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
+									<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'send_back_queue' ? 'Why send it back?' : action === 'fraud_check' ? 'What should the fraud check look at?' : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
+									<textarea bind:value={notes} data-track="notes" required={sendingOn || action === 'hard_reject'} placeholder={action === 'fraud_check' ? 'For example: most of the commits landed in one hour, and the repo was created last week.' : stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
 									<small>
-										{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
+										{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'send_back_queue' ? 'Required. Reviewers only; the next reviewer sees it on the timeline.' : action === 'fraud_check' ? 'Required. Reviewers only; the fraud check sees it on the timeline.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
 									</small>
 								</label>
-								{#if action !== 'send_back'}
+								{#if !sendingOn}
 									<label class="field grow">
 										<span>Feedback for them</span>
 										{#if templates.length}
@@ -920,7 +932,7 @@
 								{/if}
 								<!-- Rejecting or sending back needs no checks; approving waits for this visit's. -->
 								<button class="btn primary submit" disabled={busy || (action === 'approve' && !checked)}>
-									{busy ? 'Saving…' : action === 'approve' ? approveWord : action === 'reject' ? 'Soft reject' : action === 'hard_reject' ? 'Hard reject' : `Send back to ${approvedBy}`}
+									{busy ? 'Saving…' : action === 'approve' ? approveWord : action === 'reject' ? 'Soft reject' : action === 'hard_reject' ? 'Hard reject' : action === 'fraud_check' ? 'Send to the fraud check' : action === 'send_back_queue' ? 'Send back to the queue' : `Send back to ${approvedBy}`}
 								</button>
 							</div>
 						</div>

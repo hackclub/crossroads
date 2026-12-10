@@ -3,6 +3,8 @@ package api
 // Stamp placement: special stamps go from the owner's stamp box onto one of
 // their projects, where anyone viewing the project sees them. A placed stamp
 // stays on that project for good; the owner can only move it around on it.
+// (Except the Stamp of Excellence, which comes off again but only ever goes
+// on the project it was awarded to: featured.go.)
 //
 // Effects happen when the stamp goes on:
 //   - Express (priority_review): the project's ship in review gets priority
@@ -33,14 +35,19 @@ type placedStampJSON struct {
 	Type     specialStampTypeJSON `json:"type"`
 	X        float32              `json:"x"`        // 0-1 across the stamp board
 	Y        float32              `json:"y"`        // 0-1 down the stamp board
-	Rotation float32              `json:"rotation"` // degrees
+	Rotation float32              `json:"rotation"` // degrees, the stamp's own
+	Seed     int32                `json:"seed"`     // for traits worked out from it
 	// The ship an Express stamp gave priority review to, if it has yet.
 	SubmissionID *int64    `json:"submission_id"`
 	PlacedAt     time.Time `json:"placed_at"`
+	// The Stamp of Excellence a reviewer awarded this project: its owner can
+	// take it off (featured.go).
+	Award bool `json:"award"`
 }
 
 func toPlacedStampJSON(s db.SpecialStamp, t db.SpecialStampType) placedStampJSON {
-	out := placedStampJSON{ID: s.ID, Type: toSpecialStampTypeJSON(t), Rotation: s.Rotation, SubmissionID: s.SubmissionID}
+	out := placedStampJSON{ID: s.ID, Type: toSpecialStampTypeJSON(t), Rotation: s.Rotation, Seed: s.Seed, SubmissionID: s.SubmissionID,
+		Award: s.AwardedProjectID != nil}
 	if s.PosX != nil {
 		out.X = *s.PosX
 	}
@@ -66,8 +73,8 @@ func (a *API) projectStamps(r *http.Request, q *db.Queries, projectID int64) ([]
 }
 
 // placeStamp is POST /special-stamps/{stampID}/placement with
-// {"project_id": 3, "x": 0.4, "y": 0.2, "rotation": -6}. The first call sticks
-// a stamp from the box onto the project (rotation is only taken then); later
+// {"project_id": 3, "x": 0.4, "y": 0.2}. The first call sticks a stamp from
+// the box onto the project, at the stamp's own tilt; later
 // calls with the same project move it. → 200 placedStampJSON.
 func (a *API) placeStamp(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
@@ -79,18 +86,16 @@ func (a *API) placeStamp(w http.ResponseWriter, r *http.Request) {
 		ProjectID int64   `json:"project_id"`
 		X         float64 `json:"x"`
 		Y         float64 `json:"y"`
-		Rotation  float64 `json:"rotation"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if math.IsNaN(body.X) || math.IsNaN(body.Y) || math.IsNaN(body.Rotation) {
-		respond.Error(w, http.StatusUnprocessableEntity, "x, y and rotation have to be numbers.")
+	if math.IsNaN(body.X) || math.IsNaN(body.Y) {
+		respond.Error(w, http.StatusUnprocessableEntity, "x and y have to be numbers.")
 		return
 	}
 	x := float32(min(max(body.X, 0), 1))
 	y := float32(min(max(body.Y, 0), 1))
-	rotation := float32(min(max(body.Rotation, -45), 45))
 
 	tx, err := a.Pool.Begin(r.Context())
 	if err != nil {
@@ -112,6 +117,10 @@ func (a *API) placeStamp(w http.ResponseWriter, r *http.Request) {
 	stamp := locked.SpecialStamp
 	if locked.Effect == db.SpecialStampEffectShopDiscount {
 		respond.Error(w, http.StatusUnprocessableEntity, "That stamp goes on something in the shop, not on a project.")
+		return
+	}
+	if stamp.AwardedProjectID != nil && *stamp.AwardedProjectID != body.ProjectID {
+		respond.Error(w, http.StatusConflict, "That Stamp of Excellence was awarded to another of your projects, so it can only go on that one.")
 		return
 	}
 
@@ -145,7 +154,7 @@ func (a *API) placeStamp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	placed, err := q.PlaceSpecialStamp(r.Context(), db.PlaceSpecialStampParams{
-		ID: stamp.ID, ProjectID: &project.ID, PosX: &x, PosY: &y, Rotation: rotation,
+		ID: stamp.ID, ProjectID: &project.ID, PosX: &x, PosY: &y,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

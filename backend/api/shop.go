@@ -889,8 +889,9 @@ func (a *API) adminListOrders(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminUpdateOrder marks a pending order fulfilled or cancelled: {"status":
-// "fulfilled", "notes": "..."}. Cancelling refunds the stamps, puts the item
-// back in stock, and puts a coupon the order used back in its owner's box.
+// "fulfilled", "notes": "..."}. A fulfilled order can still be cancelled, to
+// refund it. Cancelling refunds the stamps, puts the item back in stock, and
+// puts a coupon the order used back in its owner's box.
 func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "orderID")
 	if !ok {
@@ -925,7 +926,8 @@ func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	if order.Status != db.OrderStatusPending {
+	refund := order.Status == db.OrderStatusFulfilled && body.Status == db.OrderStatusCancelled
+	if order.Status != db.OrderStatusPending && !refund {
 		respond.Error(w, http.StatusConflict, fmt.Sprintf("This order is already %s.", order.Status))
 		return
 	}

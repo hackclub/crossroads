@@ -69,6 +69,10 @@ type specialStampJSON struct {
 	BoxID        *int64               `json:"box_id"`        // null if an admin gave it or it was claimed
 	SubmissionID *int64               `json:"submission_id"` // set once it's been used
 	AcquiredAt   time.Time            `json:"acquired_at"`
+	// Its own traits, fixed when it was made: its tilt in degrees wherever
+	// it's stuck, and a seed for working out more later (shine, wear).
+	Rotation float32 `json:"rotation"`
+	Seed     int32   `json:"seed"`
 	// Set once it's stuck on a project; it's in the stamp box until then.
 	ProjectID *int64 `json:"project_id"`
 	// Null for one an admin gave that its owner hasn't seen come out yet:
@@ -77,6 +81,9 @@ type specialStampJSON struct {
 	// Coupons: the shop item it's stuck on, and the order that used it up.
 	ShopItemID *int64 `json:"shop_item_id"`
 	OrderID    *int64 `json:"order_id"`
+	// A Stamp of Excellence: the project it was awarded to, the only one it
+	// can go on (featured.go).
+	AwardedProjectID *int64 `json:"awarded_project_id"`
 }
 
 func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJSON {
@@ -86,10 +93,14 @@ func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJS
 		BoxID:        s.BoxID,
 		SubmissionID: s.SubmissionID,
 		AcquiredAt:   s.AcquiredAt,
+		Rotation:     s.Rotation,
+		Seed:         s.Seed,
 		ProjectID:    s.ProjectID,
 		SeenAt:       s.SeenAt,
 		ShopItemID:   s.ShopItemID,
 		OrderID:      s.OrderID,
+
+		AwardedProjectID: s.AwardedProjectID,
 	}
 }
 

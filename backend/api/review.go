@@ -587,6 +587,11 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	excellence, err := a.projectExcellence(r, a.Queries, row.Project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
 	robertState, err := a.shipRobert(r.Context(), s.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -652,10 +657,12 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		UnifiedPreview *unifiedPreviewJSON `json:"unified_preview"`
 		// Where it stands with Robert, Hack Club's Fraud Squad (robert.go);
 		// null if it's never been sent.
-		Robert           *robertJSON `json:"robert"`
-		Claim            *claimJSON  `json:"claim"`
-		CanDecide        bool        `json:"can_decide"`
-		CantDecideReason string      `json:"cant_decide_reason,omitempty"`
+		Robert *robertJSON `json:"robert"`
+		Claim  *claimJSON  `json:"claim"`
+		// The project's Stamp of Excellence (featured.go); null if it has none.
+		Excellence       *excellenceJSON `json:"excellence"`
+		CanDecide        bool            `json:"can_decide"`
+		CantDecideReason string          `json:"cant_decide_reason,omitempty"`
 	}{
 		Submission:    toReviewerSubmissionJSON(s),
 		Stage:         stageName(s.Status),
@@ -688,6 +695,7 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		UnifiedPreview:         preview,
 		Robert:                 robertState,
 		Claim:                  claim,
+		Excellence:             excellence,
 		CanDecide:              cantDecide == "",
 		CantDecideReason:       cantDecide,
 	})

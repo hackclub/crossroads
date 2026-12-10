@@ -63,7 +63,7 @@
 				style="left: {st.x * 100}%; top: {st.y * 100}%; rotate: {st.rotation}deg"
 				onpointerdown={(e) => onstampdown?.(st, e)}
 				onkeydown={(e) => onstampkey?.(st, e)}
-				aria-label="{st.type.name} stamp ({effectShort(st.type.effect)}). Use the arrow keys to move it."
+				aria-label="{st.type.name} stamp ({effectShort(st.type.effect)}). Use the arrow keys to move it{st.award ? ', or Delete to take it off' : ''}."
 				title="{st.type.name}: {effectShort(st.type.effect)}"
 			>{#if st.type.image_url}<img src={st.type.image_url} alt="" draggable="false" />{:else}<span class="blank">{st.type.name}</span>{/if}</button>
 		{:else}
