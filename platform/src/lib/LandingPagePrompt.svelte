@@ -12,7 +12,8 @@
 	let error = $state('');
 
 	$effect(() => {
-		if (session.me?.on_landing_page === null && !closed && !dialog.open) dialog.showModal();
+		// After the public profiles one (PublicProfilesPrompt), not on top of it.
+		if (session.me?.on_landing_page === null && session.me.profile_public && !closed && !dialog.open) dialog.showModal();
 	});
 
 	async function answer(yes) {

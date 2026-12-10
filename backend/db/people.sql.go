@@ -7,25 +7,40 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const listPeople = `-- name: ListPeople :many
-select u.id, u.name, u.name_customized, u.slack_id,
-    count(distinct p.id)::bigint as projects,
-    coalesce(sum(s.approved_seconds) filter (where s.status = 'approved'), 0)::bigint as approved_seconds
-from users u
-join projects p on p.user_id = u.id and p.resubmit_blocked_at is null
-left join submissions s on s.project_id = p.id
-where $2::text is null
-    or (case when u.name_customized then u.name else split_part(trim(u.name), ' ', 1) end) ilike $2::text
-group by u.id
-order by approved_seconds desc, u.id
-limit $1
+with people as (
+    select u.id, u.name, u.name_customized, u.slack_id, u.created_at,
+        count(distinct p.id)::bigint as projects,
+        coalesce(sum(s.approved_seconds) filter (where s.status = 'approved'), 0)::bigint as approved_seconds,
+        (select count(*) from special_stamps ss
+         where ss.user_id = u.id and ss.order_id is null and ss.submission_id is null)::bigint as stamps,
+        (select coalesce(sum(l.amount), 0) from stamp_ledger l
+         where l.user_id = u.id and l.submission_id is not null)::bigint as tickets
+    from users u
+    join projects p on p.user_id = u.id and p.resubmit_blocked_at is null
+    left join submissions s on s.project_id = p.id
+    where u.profile_public_at is not null
+        and ($3::text is null
+            or (case when u.name_customized then u.name else split_part(trim(u.name), ' ', 1) end) ilike $3::text)
+    group by u.id
+)
+select id, name, name_customized, slack_id, created_at, projects, approved_seconds, stamps, tickets
+from people
+order by
+    case when $1::text = 'stamps' then stamps end desc,
+    case when $1::text = 'tickets' then tickets end desc,
+    case when $1::text = 'joined' then created_at end desc,
+    approved_seconds desc, id
+limit $2
 `
 
 type ListPeopleParams struct {
-	Limit   int32
-	Pattern *string
+	SortBy    string
+	MaxPeople int32
+	Pattern   *string
 }
 
 type ListPeopleRow struct {
@@ -33,17 +48,22 @@ type ListPeopleRow struct {
 	Name            string
 	NameCustomized  bool
 	SlackID         *string
+	CreatedAt       time.Time
 	Projects        int64
 	ApprovedSeconds int64
+	Stamps          int64
+	Tickets         int64
 }
 
-// People with a project on their profile (api/people.go), the most approved
-// hours first.
+// People with a public profile and a project on it (api/people.go), the most approved
+// hours first, or sort_by: 'stamps' (the special stamps they have, coupons
+// spent aside), 'tickets' (earned by their ships, as their profile shows)
+// or 'joined' (the newest first). Ties go to the most approved hours.
 // The name searched is the one profiles show: the one they chose, or else
 // the first of their Hack Club name, so a search can't find anyone by a last
 // name nobody sees. pattern is an ILIKE pattern, already escaped.
 func (q *Queries) ListPeople(ctx context.Context, arg ListPeopleParams) ([]ListPeopleRow, error) {
-	rows, err := q.db.Query(ctx, listPeople, arg.Limit, arg.Pattern)
+	rows, err := q.db.Query(ctx, listPeople, arg.SortBy, arg.MaxPeople, arg.Pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -56,8 +76,11 @@ func (q *Queries) ListPeople(ctx context.Context, arg ListPeopleParams) ([]ListP
 			&i.Name,
 			&i.NameCustomized,
 			&i.SlackID,
+			&i.CreatedAt,
 			&i.Projects,
 			&i.ApprovedSeconds,
+			&i.Stamps,
+			&i.Tickets,
 		); err != nil {
 			return nil, err
 		}
@@ -67,4 +90,140 @@ func (q *Queries) ListPeople(ctx context.Context, arg ListPeopleParams) ([]ListP
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPublicProjects = `-- name: ListPublicProjects :many
+with shown as (
+    select p.id, p.name, p.description, p.repo_url, p.demo_url, p.screenshot_url, p.category, p.hardware, p.created_at,
+        u.id as owner_id, u.name as owner_name, u.name_customized as owner_name_customized, u.slack_id as owner_slack_id,
+        coalesce((select sum(s.approved_seconds) from submissions s where s.project_id = p.id and s.status = 'approved'), 0)::bigint as approved_seconds,
+        exists (select 1 from submissions s where s.project_id = p.id and s.status = 'approved') as approved,
+        coalesce((select s.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check') from submissions s
+            where s.project_id = p.id order by s.id desc limit 1), false)::boolean as in_review,
+        (select count(*) from submissions s where s.project_id = p.id and s.status = 'approved')::bigint as ships,
+        (select count(*) from special_stamps ss where ss.project_id = p.id)::bigint as stamps,
+        shipped.at as last_shipped_at
+    from projects p
+    join users u on u.id = p.user_id
+    left join lateral (select s.submitted_at as at from submissions s where s.project_id = p.id and (s.status = 'approved'
+            or s.id = (select max(l.id) from submissions l where l.project_id = p.id)
+                and s.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check'))
+        order by s.submitted_at desc limit 1) shipped on true
+    where p.resubmit_blocked_at is null
+        and u.profile_public_at is not null
+        and ($3::text is null or p.name ilike $3::text)
+)
+select id, name, description, repo_url, demo_url, screenshot_url, category, hardware, created_at,
+    owner_id, owner_name, owner_name_customized, owner_slack_id, approved_seconds, approved, in_review, ships, stamps
+from shown
+order by case when $1::text = 'stamps' then stamps end desc,
+    case when $1::text = 'newest' then created_at end desc,
+    case when $1::text = 'shipped' then last_shipped_at end desc nulls last,
+    approved_seconds desc, id desc
+limit $2
+`
+
+type ListPublicProjectsParams struct {
+	SortBy      string
+	MaxProjects int32
+	Pattern     *string
+}
+
+type ListPublicProjectsRow struct {
+	ID                  int64
+	Name                string
+	Description         string
+	RepoUrl             *string
+	DemoUrl             *string
+	ScreenshotUrl       *string
+	Category            *string
+	Hardware            bool
+	CreatedAt           time.Time
+	OwnerID             int64
+	OwnerName           string
+	OwnerNameCustomized bool
+	OwnerSlackID        *string
+	ApprovedSeconds     int64
+	Approved            bool
+	InReview            bool
+	Ships               int64
+	Stamps              int64
+}
+
+// Every project on a public profile (not hard-rejected), with its owner,
+// as GET /people/projects lists them: the most approved hours first, or the
+// most stamps stuck on it, the newest, or the most recently shipped. Only
+// ships a profile shows count: approved ones, and the latest if it's in
+// review. pattern is an ILIKE pattern for the project's name, already escaped.
+func (q *Queries) ListPublicProjects(ctx context.Context, arg ListPublicProjectsParams) ([]ListPublicProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listPublicProjects, arg.SortBy, arg.MaxProjects, arg.Pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublicProjectsRow
+	for rows.Next() {
+		var i ListPublicProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.RepoUrl,
+			&i.DemoUrl,
+			&i.ScreenshotUrl,
+			&i.Category,
+			&i.Hardware,
+			&i.CreatedAt,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerNameCustomized,
+			&i.OwnerSlackID,
+			&i.ApprovedSeconds,
+			&i.Approved,
+			&i.InReview,
+			&i.Ships,
+			&i.Stamps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const randomPerson = `-- name: RandomPerson :one
+select u.id from users u
+where u.id <> all($1::bigint[])
+    and u.profile_public_at is not null
+    and exists (select 1 from projects p where p.user_id = u.id and p.resubmit_blocked_at is null)
+order by random()
+limit 1
+`
+
+// Someone to visit from a profile's neighbouring boxcars: anyone with a
+// project on their profile (as ListPeople counts them), but not the ones in
+// not_ids (the profile they're on, and themselves).
+func (q *Queries) RandomPerson(ctx context.Context, notIds []int64) (int64, error) {
+	row := q.db.QueryRow(ctx, randomPerson, notIds)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const ticketsEarned = `-- name: TicketsEarned :one
+select coalesce(sum(amount), 0)::bigint from stamp_ledger
+where user_id = $1 and submission_id is not null
+`
+
+// The tickets someone's ships have earned them (payouts and bonuses, less any
+// taken back by a hard reject): what profiles show, not their balance, so
+// what they've spent stays their business.
+func (q *Queries) TicketsEarned(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, ticketsEarned, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }

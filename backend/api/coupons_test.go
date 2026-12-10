@@ -12,7 +12,7 @@ func (e *env) stick(t *testing.T, user *db.User, stampID, itemID int64) (int, st
 	t.Helper()
 	var out apiError
 	status := e.call(t, user, "POST", "/api/special-stamps/"+itoa(stampID)+"/shop-item",
-		map[string]any{"shop_item_id": itemID, "rotation": 6}, &out)
+		map[string]any{"shop_item_id": itemID}, &out)
 	return status, out.Error
 }
 

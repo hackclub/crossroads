@@ -36,7 +36,7 @@ func (e *env) place(t *testing.T, user *db.User, stampID, projectID int64, x, y 
 	t.Helper()
 	var out placed
 	status := e.call(t, user, "POST", "/api/special-stamps/"+itoa(stampID)+"/placement",
-		map[string]any{"project_id": projectID, "x": x, "y": y, "rotation": -8}, &out)
+		map[string]any{"project_id": projectID, "x": x, "y": y}, &out)
 	return status, out
 }
 
@@ -56,12 +56,20 @@ func TestPlacingStamps(t *testing.T) {
 	if status, _ := e.place(t, other, stamp, theirs.ID, 0.5, 0.5); status != http.StatusNotFound {
 		t.Errorf("someone else's stamp: got %d, want 404", status)
 	}
+	// It's stuck at the tilt it was made with, -15 to 15 degrees.
+	var own float32
+	if err := e.pool.QueryRow(context.Background(), "select rotation from special_stamps where id = $1", stamp).Scan(&own); err != nil {
+		t.Fatal(err)
+	}
+	if own < -15 || own > 15 {
+		t.Errorf("made with a tilt of %v, want -15 to 15", own)
+	}
 	status, got := e.place(t, user, stamp, p1.ID, 1.7, 0.25)
-	if status != http.StatusOK || got.X != 1 || got.Y != 0.25 || got.Rotation != -8 {
-		t.Fatalf("placing: got %d %+v, want x clamped to 1", status, got)
+	if status != http.StatusOK || got.X != 1 || got.Y != 0.25 || float32(got.Rotation) != own {
+		t.Fatalf("placing: got %d %+v, want x clamped to 1 and its own tilt %v", status, got, own)
 	}
 	// Moving it around its project is fine; rotation stays as it was.
-	if status, got := e.place(t, user, stamp, p1.ID, 0.1, 0.9); status != http.StatusOK || got.X != 0.1 || got.Rotation != -8 {
+	if status, got := e.place(t, user, stamp, p1.ID, 0.1, 0.9); status != http.StatusOK || got.X != 0.1 || float32(got.Rotation) != own {
 		t.Errorf("moving: got %d %+v", status, got)
 	}
 	// Moving it to another project isn't.

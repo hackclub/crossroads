@@ -259,6 +259,18 @@ func TestCancellingAnOrderRefundsIt(t *testing.T) {
 	if e.stamps(t, user) != 0 {
 		t.Errorf("after fulfilling: %d stamps, want 0", e.stamps(t, user))
 	}
+	e.mustCall(t, admin, http.StatusConflict, "PATCH", "/api/admin/orders/"+itoa(o.ID), map[string]any{"status": "fulfilled"}, nil)
+
+	// A fulfilled order can still be refunded, once.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/orders/"+itoa(o.ID), map[string]any{"status": "cancelled", "notes": "arrived broken"}, nil)
+	e.pool.QueryRow(context.Background(), "select stock from shop_items where id = $1", mug.ID).Scan(&stock)
+	if e.stamps(t, user) != 100 || stock != 1 {
+		t.Errorf("after refunding: %d stamps and %d in stock, want 100 and 1", e.stamps(t, user), stock)
+	}
+	e.mustCall(t, admin, http.StatusConflict, "PATCH", "/api/admin/orders/"+itoa(o.ID), map[string]any{"status": "cancelled"}, nil)
+	if e.stamps(t, user) != 100 {
+		t.Errorf("refunding twice refunded twice: %d stamps", e.stamps(t, user))
+	}
 }
 
 func TestAdminShopItemRules(t *testing.T) {

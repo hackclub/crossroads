@@ -736,6 +736,18 @@ type PlatformActivity struct {
 	Day    time.Time
 }
 
+type ProfileReport struct {
+	ID          int64
+	UserID      int64
+	ReporterID  int64
+	Reason      string
+	ProfileHtml string
+	CreatedAt   time.Time
+	ResolvedAt  *time.Time
+	ResolvedBy  *int64
+	Cleared     bool
+}
+
 type Project struct {
 	ID                  int64
 	UserID              int64
@@ -1005,20 +1017,23 @@ type SpecialStamp struct {
 	SeenAt             *time.Time
 	ShopItemID         *int64
 	OrderID            *int64
+	AwardedProjectID   *int64
+	Seed               int32
 }
 
 type SpecialStampType struct {
-	ID          int64
-	Name        string
-	Description string
-	ImageUrl    *string
-	Rarity      SpecialStampRarity
-	Effect      SpecialStampEffect
-	SupplyCap   *int32
-	IssuedCount int32
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	ClaimCode   *string
+	ID            int64
+	Name          string
+	Description   string
+	ImageUrl      *string
+	Rarity        SpecialStampRarity
+	Effect        SpecialStampEffect
+	SupplyCap     *int32
+	IssuedCount   int32
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ClaimCode     *string
+	ReviewerAward bool
 }
 
 type StampLedger struct {
@@ -1103,4 +1118,7 @@ type User struct {
 	NameCustomized     bool
 	DmsEnabled         bool
 	OnLandingPage      *bool
+	ProfileHtml        string
+	Corkboard          []byte
+	ProfilePublicAt    *time.Time
 }

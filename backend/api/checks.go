@@ -91,6 +91,8 @@ func fraudReasonText(reasons []string, checks []check) string {
 			lines = append(lines, "The reviewer asked for a fraud check.")
 		case "everything":
 			lines = append(lines, "Every ship goes through the fraud check right now (admin setting).")
+		case "hq":
+			lines = append(lines, "HQ sent it back to the fraud check before signing off.")
 		case "robert":
 			lines = append(lines, "Every ship goes to Hack Club's Fraud Squad on Robert.")
 		default:

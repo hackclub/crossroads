@@ -54,6 +54,7 @@ const REASONS = {
 	long_day: 'Very long day',
 	unified_double_dip: 'Paid by another program',
 	manual: 'Reviewer asked',
+	hq: 'HQ sent it back',
 	everything: 'All ships',
 	robert: 'Fraud Squad (Robert)'
 };

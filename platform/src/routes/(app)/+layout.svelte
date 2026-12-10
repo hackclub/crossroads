@@ -7,6 +7,7 @@
 	import TopBar from '#lib/TopBar.svelte';
 	import DevPanel from '#lib/DevPanel.svelte';
 	import LandingPagePrompt from '#lib/LandingPagePrompt.svelte';
+	import PublicProfilesPrompt from '#lib/PublicProfilesPrompt.svelte';
 	import RailTrain from '#lib/RailTrain.svelte';
 	import EventPoll from '#lib/EventPoll.svelte';
 	import { rail, STATIONS } from '#lib/rail.svelte.js';
@@ -58,6 +59,7 @@
 			<main class="main">
 				{@render children()}
 			</main>
+			<PublicProfilesPrompt />
 			<LandingPagePrompt />
 			<DevPanel onchange={refresh} />
 		{/if}

@@ -11,7 +11,6 @@ package api
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -54,17 +53,11 @@ func (a *API) stickCoupon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ShopItemID int64   `json:"shop_item_id"`
-		Rotation   float64 `json:"rotation"`
+		ShopItemID int64 `json:"shop_item_id"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if math.IsNaN(body.Rotation) {
-		respond.Error(w, http.StatusUnprocessableEntity, "rotation has to be a number.")
-		return
-	}
-	rotation := float32(min(max(body.Rotation, -45), 45))
 
 	tx, err := a.Pool.Begin(r.Context())
 	if err != nil {
@@ -108,7 +101,7 @@ func (a *API) stickCoupon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if stamp.ShopItemID == nil || *stamp.ShopItemID != item.ID {
-		stamp, err = q.StickCoupon(r.Context(), db.StickCouponParams{ID: stamp.ID, ShopItemID: &item.ID, Rotation: rotation})
+		stamp, err = q.StickCoupon(r.Context(), db.StickCouponParams{ID: stamp.ID, ShopItemID: &item.ID})
 		if db.IsViolation(err, "special_stamps_one_coupon") {
 			respond.Error(w, http.StatusConflict, fmt.Sprintf("There's already a stamp on %s. Peel it off first.", item.Name))
 			return

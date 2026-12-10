@@ -2,9 +2,7 @@
 	
 	import StampBox from '#lib/StampBox.svelte';
 	import ProjectPostcard from '#lib/ProjectPostcard.svelte';
-	import olive from '#lib/assets/stamps/olive.webp';
-	import vanitas from '#lib/assets/stamps/vanitas.webp';
-	import monet from '#lib/assets/stamps/monet.webp';
+	import ShipPostcard from '#lib/ShipPostcard.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -13,7 +11,6 @@
 	import { hours, date, projectStatus, inReview, EFFECTS } from '#lib/format.js';
 
 	// "NOV 4" for the postmark.
-	const shortDate = (iso) => new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' }).toUpperCase();
 
 	// Opened again, the page starts from what it showed last time while it asks
 	// Hackatime for the new numbers, instead of emptying to "Loading…".
@@ -58,20 +55,6 @@
 		}
 	}
 
-	// Postage for the ship postcards: the special stamps' own art, so new
-	// special stamps show up here too. The local copies stand in until it loads.
-	let postage = $state([olive, vanitas, monet]);
-	onMount(async () => {
-		try {
-			const art = [...new Set((await get('/box-types')).flatMap((t) => t.odds.map((o) => o.special_stamp_type.image_url)).filter(Boolean))];
-			if (art.length) postage = art;
-		} catch {
-			// Keep the local copies.
-		}
-	});
-	// A random stamp per ship, seeded by its id so it doesn't change between visits.
-	const stampFor = (sub) => postage[(Math.imul(sub.id, 2654435761) >>> 0) % postage.length];
-
 	const latest = $derived(project?.submissions[0]);
 	const isPending = $derived(inReview(latest?.status));
 	// Approved before, so shipping it again is a re-ship, which says what changed.
@@ -86,9 +69,34 @@
 	// letting them move. Only the owner can stick new ones on or move them, and
 	// this page is the owner's, so canEdit is always true here.
 	const canEdit = true;
-	// Discount stamps go on things in the shop, so they aren't in a project's box.
-	const inBox = $derived(stamps.filter((st) => !st.project_id && !st.submission_id && !st.shop_item_id && st.type.effect !== 'shop_discount'));
+	// Discount stamps go on things in the shop, so they aren't in a project's
+	// box; nor is a Stamp of Excellence awarded to another project, since it
+	// only goes on that one.
+	const inBox = $derived(
+		stamps.filter(
+			(st) =>
+				!st.project_id && !st.submission_id && !st.shop_item_id && st.type.effect !== 'shop_discount' && (!st.awarded_project_id || st.awarded_project_id === project?.id)
+		)
+	);
+	// The Stamp of Excellence a reviewer gave this project, if it's on it: it
+	// can come off again (backend/api/featured.go).
 	const placed = $derived(project?.stamps ?? []);
+	const award = $derived(placed.find((st) => st.award));
+	let peeling = $state(false);
+	async function takeOff(st) {
+		if (!confirm(`Take ${st.type.name} off ${project.name}? It goes back in your stamp box, and you can stick it on this project again any time.`)) return;
+		peeling = true;
+		actionError = '';
+		try {
+			const back = await api('DELETE', `/special-stamps/${st.id}/placement`);
+			project.stamps = project.stamps.filter((x) => x.id !== st.id);
+			stamps = stamps.some((x) => x.id === st.id) ? stamps.map((x) => (x.id === st.id ? back : x)) : [back, ...stamps];
+		} catch (err) {
+			actionError = `Couldn't take the stamp off: ${err.message}`;
+		} finally {
+			peeling = false;
+		}
+	}
 	const priority = $derived(!!latest && placed.some((st) => st.type.effect === 'priority_review' && st.submission_id === latest.id));
 	const spiked = $derived(placed.some((st) => st.type.effect === 'stamp_multiplier'));
 	const waitingExpress = $derived(placed.some((st) => st.type.effect === 'priority_review' && !st.submission_id));
@@ -101,7 +109,7 @@
 	const BOX_CLEAR_WIDTH = 1900;
 	let board = $state(); // the postcard stamps stick on
 	let drag = $state(null); // a stamp being dragged out of the box
-	let toPlace = $state(null); // { stamp, x, y, rotation } waiting for the warning popup
+	let toPlace = $state(null); // { stamp, x, y } waiting for the warning popup
 	let placeDialog = $state();
 	let placeError = $state('');
 	let placing = $state(false);
@@ -151,7 +159,7 @@
 
 	function askToPlace(stamp, x, y) {
 		placeError = '';
-		toPlace = { stamp, x, y, rotation: Math.round(Math.random() * 20 - 10) };
+		toPlace = { stamp, x, y }; // it goes on at its own tilt
 		placeDialog.showModal();
 	}
 
@@ -160,8 +168,8 @@
 		placing = true;
 		placeError = '';
 		try {
-			const { stamp, x, y, rotation } = toPlace;
-			const stuck = await api('POST', `/special-stamps/${stamp.id}/placement`, { project_id: project.id, x, y, rotation });
+			const { stamp, x, y } = toPlace;
+			const stuck = await api('POST', `/special-stamps/${stamp.id}/placement`, { project_id: project.id, x, y });
 			project.stamps = [...project.stamps, stuck];
 			stamps = stamps.map((st) => (st.id === stamp.id ? { ...st, project_id: project.id, submission_id: stuck.submission_id } : st));
 			placeDialog.close();
@@ -199,6 +207,10 @@
 
 	let nudgeTimer;
 	function nudge(st, e) {
+		if (st.award && (e.key === 'Delete' || e.key === 'Backspace')) {
+			e.preventDefault();
+			return takeOff(st);
+		}
 		const step = e.shiftKey ? 0.08 : 0.02;
 		const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
 		if (!d) return;
@@ -304,6 +316,7 @@
 				bind:board
 			/>
 			<div class="row card-actions">
+				{#if award}<button class="btn ghost" disabled={peeling} onclick={() => takeOff(award)}>Take off the {award.type.name}</button>{/if}
 				<a class="btn ghost" href="/projects/{project.id}/edit">Edit project</a>
 				{#if !project.submissions.length}<button class="btn danger" onclick={remove}>Delete</button>{/if}
 			</div>
@@ -370,64 +383,48 @@
 			<h2>Ships</h2>
 			{#each project.submissions as sub, i}
 				{@const label = shipLabels[sub.status] ?? sub.status}
-				<!-- Each ship is a postcard: the reviewer's note on the left, the
-				     stamp (hours), postmark (status and date) and details on the right. -->
-				<article class="postcard {sub.status}" class:has-notes={sub.notes_for_reviewers || sub.changes} aria-label="Ship #{project.submissions.length - i}: {label}">
-					<div class="message">
-						<h3>Ship #{project.submissions.length - i}</h3>
-						{#if sub.status === 'final_check'}
-							<p class="note">A reviewer approved {hours(sub.approved_seconds)}. A final check comes next, then your tickets are paid.</p>
-						{/if}
-						{#if sub.messages?.length}
-							{#each sub.messages as m}
-								<p class="note">“{m.message}”</p>
-								<span class="sign">{messageFrom[m.kind] ?? 'Reviewer'} · {date(m.created_at)}</span>
-							{/each}
-						{:else if sub.feedback}
-							<p class="note">“{sub.feedback}”</p>
-							<span class="sign">Your reviewer</span>
-						{:else if sub.status === 'final_check'}
-							<!-- said above -->
-						{:else if sub.status === 'pending'}
-							<p class="note">A reviewer will try your project soon. Keep building while you wait.</p>
-						{:else if sub.status === 'approved'}
-							<p class="note">Approved. The reviewer left no notes.</p>
-						{:else}
-							<p class="note">Not approved this time. You can ship this time again.</p>
-						{/if}
-					</div>
-					<div class="back">
-						<div class="franking" aria-hidden="true">
-							<img class="stamp" src={stampFor(sub)} alt="" />
-							<div class="postmark">
-								<span>{label}</span>
-								<b>{hours(sub.approved_seconds ?? sub.new_seconds)}</b>
-								<span>{shortDate(sub.reviewed_at ?? sub.submitted_at)}</span>
-							</div>
-						</div>
-						<dl class="lines">
-							<div><dt>Status</dt><dd>{label}</dd></div>
-							<div><dt>Claimed</dt><dd>{hours(sub.new_seconds)}</dd></div>
-							{#if sub.approved_seconds != null}<div><dt>Approved</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
-							<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
-							<div><dt>Shipped</dt><dd>{date(sub.submitted_at)}</dd></div>
-							{#if recounted(sub)}<div><dt>Time added</dt><dd>{date(sub.counted_at)}</dd></div>{/if}
-						</dl>
-					</div>
-					{#if sub.notes_for_reviewers || sub.changes}
-						<!-- What they wrote for the reviewer, stuck on the card's bottom-left corner. -->
-						<div class="sticky">
-							{#if sub.changes}
-								<span class="sticky-for">What changed</span>
-								<p>{sub.changes}</p>
-							{/if}
-							{#if sub.notes_for_reviewers}
-								<span class="sticky-for">For your reviewer</span>
-								<p>{sub.notes_for_reviewers}</p>
-							{/if}
-						</div>
+				<!-- The reviewer's note on the message side. -->
+				<ShipPostcard id={sub.id} number={project.submissions.length - i} status={sub.status} {label} hours={hours(sub.approved_seconds ?? sub.new_seconds)} when={sub.reviewed_at ?? sub.submitted_at} stuck={!!(sub.notes_for_reviewers || sub.changes)}>
+					{#if sub.status === 'final_check'}
+						<p class="note">A reviewer approved {hours(sub.approved_seconds)}. A final check comes next, then your tickets are paid.</p>
 					{/if}
-				</article>
+					{#if sub.messages?.length}
+						{#each sub.messages as m}
+							<p class="note">“{m.message}”</p>
+							<span class="sign">{messageFrom[m.kind] ?? 'Reviewer'} · {date(m.created_at)}</span>
+						{/each}
+					{:else if sub.feedback}
+						<p class="note">“{sub.feedback}”</p>
+						<span class="sign">Your reviewer</span>
+					{:else if sub.status === 'final_check'}
+						<!-- said above -->
+					{:else if sub.status === 'pending'}
+						<p class="note">A reviewer will try your project soon. Keep building while you wait.</p>
+					{:else if sub.status === 'approved'}
+						<p class="note">Approved. The reviewer left no notes.</p>
+					{:else}
+						<p class="note">Not approved this time. You can ship this time again.</p>
+					{/if}
+					{#snippet lines()}
+						<div><dt>Status</dt><dd>{label}</dd></div>
+						<div><dt>Claimed</dt><dd>{hours(sub.new_seconds)}</dd></div>
+						{#if sub.approved_seconds != null}<div><dt>Approved</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
+						<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
+						<div><dt>Shipped</dt><dd>{date(sub.submitted_at)}</dd></div>
+						{#if recounted(sub)}<div><dt>Time added</dt><dd>{date(sub.counted_at)}</dd></div>{/if}
+					{/snippet}
+					{#snippet sticky()}
+						<!-- What they wrote for the reviewer, stuck on the card's bottom-left corner. -->
+						{#if sub.changes}
+							<span class="sticky-for">What changed</span>
+							<p>{sub.changes}</p>
+						{/if}
+						{#if sub.notes_for_reviewers}
+							<span class="sticky-for">For your reviewer</span>
+							<p>{sub.notes_for_reviewers}</p>
+						{/if}
+					{/snippet}
+				</ShipPostcard>
 			{:else}
 				<p class="muted">Not shipped yet.</p>
 			{/each}
@@ -453,7 +450,11 @@
 						<p>{EFFECTS[toPlace.stamp.type.effect]?.long ?? ''}</p>
 					</div>
 				</div>
-				<p class="callout warn">Once a stamp is on a project, it stays there. You can move it around this project, but you can't take it off or move it to a different project.</p>
+				{#if toPlace.stamp.awarded_project_id}
+					<p class="callout info">A reviewer awarded this stamp to {project.name}. You can move it around, take it off and stick it back on, but only ever on this project.</p>
+				{:else}
+					<p class="callout warn">Once a stamp is on a project, it stays there. You can move it around this project, but you can't take it off or move it to a different project.</p>
+				{/if}
 				{#if placeError}<p class="callout warn" role="alert">{placeError}</p>{/if}
 				<div class="row" style="justify-content: flex-end">
 					<button type="button" class="btn ghost" onclick={() => placeDialog.close()}>Cancel</button>
@@ -473,118 +474,6 @@
 	/* ---- Ships as postcards ---- */
 	.notes textarea { min-height: 100px; }
 	.ships { align-items: center; }
-	.postcard {
-		--paper: #efe9dc;
-		--ink: #2b2522;
-		--ink-soft: #5c524c;
-		--mark: #2f4566; /* postmark ink: navy while in review */
-		display: grid;
-		grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-		gap: 24px 28px;
-		width: min(780px, 100%);
-		min-height: 300px;
-		padding: 28px 32px;
-		color: var(--ink);
-		text-shadow: none;
-		/* Cream card stock with a faint warmth from the light leak. */
-		background: linear-gradient(rgb(239 233 220 / 0.94), rgb(239 233 220 / 0.94)), var(--leak);
-		border-radius: 6px;
-		box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 18px 40px rgb(0 0 0 / 0.5);
-	}
-	.postcard.approved { --mark: #3d6b2c; }
-	.postcard.rejected { --mark: #9a3b26; }
-	/* The message side, written across ruled lines like the project postcard. */
-	.message {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		flex: 1;
-		min-height: 80px;
-		overflow-y: auto;
-		font-size: 24px;
-		line-height: 40px;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		background: repeating-linear-gradient(transparent 0 39px, rgb(43 37 34 / 0.32) 39px 40px);
-		background-attachment: local;
-	}
-	.message h3 { font-size: 36px; }
-	.note { font-size: 30px; font-style: italic; line-height: 1.35; }
-	.sign { margin-top: auto; font-size: 21px; color: var(--ink-soft); }
-	.back {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		padding-left: 28px;
-		border-left: 1px solid rgb(43 37 34 / 0.3);
-	}
-	/* Real postage (lib/assets/stamps), with its own perforated edge. */
-	/* The stamp with the postmark hanging off its left edge, whatever its shape. */
-	.franking { position: relative; align-self: flex-end; margin-left: 70px; }
-	.stamp {
-		display: block;
-		width: auto;
-		max-width: 190px;
-		height: 132px;
-		object-fit: contain;
-		rotate: 2deg;
-		filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3));
-	}
-	.postmark {
-		position: absolute;
-		top: 30px;
-		left: -82px; /* catches only the stamp's edge */
-		display: grid;
-		place-content: center;
-		gap: 0;
-		width: 116px;
-		height: 116px;
-		font-size: 17px;
-		line-height: 1.1;
-		letter-spacing: 0.06em;
-		text-align: center;
-		text-transform: uppercase;
-		color: var(--mark);
-		border: 3px solid var(--mark);
-		border-radius: 50%;
-		rotate: -14deg;
-		opacity: 0.85;
-	}
-	.postmark b { font-weight: 400; font-size: 28px; letter-spacing: 0; text-transform: none; }
-	.lines { display: flex; flex-direction: column; margin: 18px 0 0; }
-	.lines div { display: flex; gap: 12px; padding: 6px 0 2px; font-size: 21px; border-bottom: 1px solid rgb(43 37 34 / 0.25); }
-	.lines dt { flex: none; width: 96px; color: var(--ink-soft); }
-	.lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-	/* Their notes for the reviewer: a sticky note under the message, hanging
-	   off the card's corner, with the back running down beside it. */
-	.postcard.has-notes .back { grid-row: span 2; }
-	.sticky {
-		position: relative;
-		z-index: 1;
-		grid-column: 1;
-		grid-row: 2;
-		align-self: end;
-		justify-self: start;
-		width: min(300px, 100%);
-		margin: 0 0 -46px -50px;
-		padding: 12px 16px 16px;
-		color: #3b3320;
-		background: linear-gradient(rgb(0 0 0 / 0.07), transparent 20px), #f2db6c;
-		box-shadow: 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 20px rgb(0 0 0 / 0.35);
-		rotate: -3deg;
-	}
-	.sticky-for { font-size: 17px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
-	.sticky p { margin: 4px 0 0; font-size: 21px; line-height: 1.3; white-space: pre-line; overflow-wrap: anywhere; }
-	.sticky p + .sticky-for { display: block; margin-top: 10px; }
-	@media (max-width: 640px) {
-		.message { overflow: visible; }
-		.postcard { grid-template-columns: 1fr; padding: 22px 20px; }
-		.back { padding: 20px 0 0; border-left: 0; border-top: 1px solid rgb(43 37 34 / 0.3); }
-		.postcard.has-notes .back { grid-row: auto; }
-		.sticky { grid-row: auto; margin: 0 0 -34px -26px; }
-		.postmark { top: 20px; }
-	}
-
 	/* ---- A stamp dragged out of the box ---- */
 	.drag-ghost {
 		position: fixed;

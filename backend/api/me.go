@@ -3,15 +3,11 @@ package api
 import (
 	"net/http"
 	"strings"
-	"unicode"
 
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/respond"
 )
-
-// maxNameLength is the longest name someone can choose, in characters.
-const maxNameLength = 50
 
 // updateMe is PATCH /me, with any of:
 //   - "name": changes the name the site shows, which signing in then leaves
@@ -92,16 +88,47 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // cleanName trims a chosen name and runs of spaces inside it, and says what's
-// wrong with it, if anything.
+// wrong with it, if anything: the rule names from Slack follow too
+// (auth.CleanName).
 func cleanName(name string) (string, string) {
+	if cleaned, ok := auth.CleanName(name); ok {
+		return cleaned, ""
+	}
 	name = strings.Join(strings.Fields(name), " ")
 	switch {
 	case name == "":
 		return "", "Your name can't be empty."
-	case len([]rune(name)) > maxNameLength:
+	case len([]rune(name)) > auth.MaxNameLength:
 		return "", "Keep your name under 50 characters."
-	case strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0:
-		return "", "Your name has a character in it we can't show."
 	}
-	return name, ""
+	return "", "Your name has a character in it we can't show."
+}
+
+// goPublic is POST /me/profile-public: they've been told profiles are public,
+// had the chance to change their name, and said to go ahead. Until then
+// nobody else sees their profile, nor their projects on the people and
+// project lists or the featured train (profileVisible, and the queries
+// behind those). It can't be undone here; going public again changes nothing.
+func (a *API) goPublic(w http.ResponseWriter, r *http.Request) {
+	user := auth.User(r.Context())
+	var body struct{}
+	if !decode(w, r, &body) {
+		return
+	}
+	updated, err := a.Queries.MakeProfilePublic(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	respond.JSON(w, http.StatusOK, struct {
+		auth.MeJSON
+		StampsPerHour int `json:"stamps_per_hour"`
+	}{auth.ToMeJSON(&updated), a.StampsPerHour})
+}
+
+// profileVisible says whether viewer can see person's profile: anyone can
+// once it's public; before that only they can, and admins (who look into
+// reports of it).
+func profileVisible(viewer *db.User, person db.User) bool {
+	return person.ProfilePublicAt != nil || person.ID == viewer.ID || viewer.Role.IsAdmin()
 }

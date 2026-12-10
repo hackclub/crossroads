@@ -6,7 +6,8 @@ package api
 //	   │         │            │                     │
 //	   │         └──(HQ, not flagged)───────────────┼──────────────────▶ approved
 //	   └──reject──▶ rejected ◀──reject──────────────┘
-//	             fraud_check and awaiting_hq can also send it back to pending.
+//	             fraud_check and awaiting_hq can also send it back to pending,
+//	             and awaiting_hq can send it back to fraud_check.
 //
 // A hard reject (decision.BlockResubmit) from someone without HQ powers
 // doesn't take effect yet: the ship waits at reject_check, still in review as
@@ -30,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -115,8 +117,9 @@ func problem(status int, format string, args ...any) error {
 
 // decision is what a reviewer decided about a ship.
 type decision struct {
-	// approve, reject or send_back. What approving means depends on the
-	// stage: deciding the hours, passing the fraud check, or signing off.
+	// approve, reject, send_back or fraud_check. What approving means
+	// depends on the stage: deciding the hours, passing the fraud check, or
+	// signing off. fraud_check is HQ sending it (back) to the fraud check.
 	Action string `json:"action"`
 	// Rejections: a hard reject, for fraud. Any reviewer who can decide the
 	// stage can do it. The project can't be shipped again until HQ or an
@@ -138,6 +141,9 @@ type decision struct {
 	ApprovedSeconds *int32 `json:"approved_seconds"`
 	Feedback        string `json:"feedback"`       // shown to the participant; required to reject
 	InternalNotes   string `json:"internal_notes"` // reviewers only; required to send back
+	// Send-backs only: to the review queue for anyone to pick up, with a
+	// fresh review, rather than to the reviewer who approved it.
+	ToQueue bool `json:"to_queue"`
 	// First stage only: send it to the fraud check even if nothing's flagged.
 	SendToFraud bool `json:"send_to_fraud"`
 	// Why approved_seconds is more than Hackatime tracked (new_seconds).
@@ -181,8 +187,8 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		d.Justification = new(strings.TrimSpace(*d.Justification))
 	}
 	switch {
-	case d.Action != "approve" && d.Action != "reject" && d.Action != "send_back":
-		return out, problem(http.StatusUnprocessableEntity, `action has to be "approve", "reject" or "send_back".`)
+	case d.Action != "approve" && d.Action != "reject" && d.Action != "send_back" && d.Action != "fraud_check":
+		return out, problem(http.StatusUnprocessableEntity, `action has to be "approve", "reject", "send_back" or "fraud_check".`)
 	case d.Stage != "" && !d.Stage.Valid():
 		return out, problem(http.StatusUnprocessableEntity, "stage isn't a status.")
 	case d.Action == "reject" && d.Feedback == "":
@@ -191,8 +197,14 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		return out, problem(http.StatusUnprocessableEntity, "Only a rejection can stop a project being shipped again.")
 	case d.BlockResubmit && d.InternalNotes == "":
 		return out, problem(http.StatusUnprocessableEntity, "Say why it's a hard reject, for HQ and the admins.")
+	case d.ToQueue && d.Action != "send_back":
+		return out, problem(http.StatusUnprocessableEntity, "Only a send-back can go to the review queue.")
 	case d.Action == "send_back" && d.InternalNotes == "":
 		return out, problem(http.StatusUnprocessableEntity, "Say why you're sending it back, for the reviewer who picks it up.")
+	case d.Action == "fraud_check" && d.InternalNotes == "":
+		return out, problem(http.StatusUnprocessableEntity, "Say what the fraud check should look at.")
+	case d.Action == "fraud_check" && d.Feedback != "":
+		return out, problem(http.StatusUnprocessableEntity, "Sending it to the fraud check doesn't tell its owner anything, so leave feedback out.")
 	case d.Action != "approve" && d.ApprovedSeconds != nil:
 		return out, problem(http.StatusUnprocessableEntity, "Only approvals take approved_seconds.")
 	case d.Action != "approve" && d.SendToFraud:
@@ -336,10 +348,33 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		}
 		// Back to the reviewer who approved it, to change their review,
 		// with what they wrote to start from. The note says what to change.
+		// Or, to_queue, back in the queue for anyone, to review afresh: the
+		// note is on its timeline.
 		event.Kind = db.ShipEventKindSentBack
 		reviewerID, features, notes := s.ReviewerID, s.TechnicalFeatures, s.InternalNotes
 		s = sentBack(s)
-		s.ReturnedTo, s.TechnicalFeatures, s.InternalNotes = reviewerID, features, notes
+		if !d.ToQueue {
+			s.ReturnedTo, s.TechnicalFeatures, s.InternalNotes = reviewerID, features, notes
+		}
+
+	case d.Action == "fraud_check":
+		// HQ wants another look for fraud before signing off. It keeps the
+		// hours and review it has; the fraud check passes, cuts or rejects
+		// it as usual, and it comes back to HQ. Who passed it before stays on
+		// its timeline: HQ's note on why, under their name, then the flag
+		// (which has no actor, like every flag).
+		if s.Status != db.SubmissionStatusAwaitingHq {
+			return out, problem(http.StatusConflict, "Only HQ can send a ship to the fraud check, while it waits for sign-off.")
+		}
+		event.Kind = db.ShipEventKindInternalComment
+		event.Internal = new("Sent it back to the fraud check: " + d.InternalNotes)
+		flagged = &db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindFlagged,
+			Stage: db.SubmissionStatusFraudCheck, Internal: new(fraudReasonText([]string{"hq"}, nil))}
+		s.Status, s.ReturnedTo = db.SubmissionStatusFraudCheck, nil
+		s.FraudReviewerID, s.FraudReviewedAt = nil, nil
+		if !slices.Contains(s.FraudReasons, "hq") {
+			s.FraudReasons = append(s.FraudReasons, "hq")
+		}
 
 	case s.Status == db.SubmissionStatusPending: // approving the hours
 		s.ReturnedTo = nil

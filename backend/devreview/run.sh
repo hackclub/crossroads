@@ -11,6 +11,8 @@
 #
 # From backend/:   sh devreview/run.sh           start (sets up the database the first time)
 #                  sh devreview/run.sh --reset   throw the test database away and start over
+#   REVIEW_TEST_DB=crossroads_featured_test REVIEW_TEST_DATA=featured-test sh devreview/run.sh
+#                                              a second, separate test database
 # Then, in another terminal:   cd platform && npm run dev   →  http://localhost:5173
 #
 # Builds with Go if it's installed, and in the golang:1.27 Docker image if it
@@ -19,8 +21,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-DB=crossroads_review_test
-DATA=data/review-test
+DB=${REVIEW_TEST_DB:-crossroads_review_test}
+DATA=data/${REVIEW_TEST_DATA:-review-test}
 HACKATIME="$DATA/devhackatime.json"
 PSQL="docker exec -i crossroads-postgres-1 psql -U crossroads -X -q -v ON_ERROR_STOP=1"
 
