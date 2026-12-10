@@ -101,6 +101,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Patch("/me", a.updateMe)
 	r.Put("/me/profile-box", a.setProfileBox) // profilebox.go
 	r.Put("/me/corkboard", a.setCorkboard)
+	r.Post("/me/profile-public", a.goPublic) // me.go
 	r.Get("/hackatime/projects", a.listHackatimeProjects)
 	r.Get("/community", a.community)
 	r.Get("/event-poll", a.eventPoll)

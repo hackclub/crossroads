@@ -1120,4 +1120,5 @@ type User struct {
 	OnLandingPage      *bool
 	ProfileHtml        string
 	Corkboard          []byte
+	ProfilePublicAt    *time.Time
 }

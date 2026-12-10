@@ -286,7 +286,9 @@ func (a *API) getPerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	person, err := a.Queries.GetUser(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	// A profile that isn't public yet is the same as nobody, so it can't be
+	// told apart from an id nobody has.
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !profileVisible(viewer, person) {
 		respond.Error(w, http.StatusNotFound, "There's nobody here.")
 		return
 	}

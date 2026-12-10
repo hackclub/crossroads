@@ -207,6 +207,13 @@ func main() {
 	} else {
 		log.Print("SLACK_BOT_TOKEN isn't set, so announcements can't be posted to Slack and nobody is DMed about their projects")
 	}
+	// People new to Crossroads start with the name they go by on Slack.
+	if slackClient != nil {
+		a.SlackName = func(ctx context.Context, slackID string) (string, error) {
+			profile, err := slackClient.Profile(ctx, slackID)
+			return profile.Name, err
+		}
+	}
 	// Robert (Primary Reviews), Hack Club's Fraud Squad on Telescreen
 	// (api/robert.go): with a key, every approved ship goes to the fraud check
 	// and on to Robert. Only the real site sends it ships: dev-db is a copy of

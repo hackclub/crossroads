@@ -17,7 +17,7 @@ select projects.id, projects.user_id, projects.name, projects.description, proje
 from special_stamps
 join projects on projects.id = special_stamps.awarded_project_id
 join users on users.id = projects.user_id
-where projects.resubmit_blocked_at is null
+where projects.resubmit_blocked_at is null and users.profile_public_at is not null
 order by special_stamps.acquired_at desc, special_stamps.id desc
 limit $1::integer
 `
@@ -31,8 +31,8 @@ type ListAwardedProjectsRow struct {
 }
 
 // Projects with a Stamp of Excellence, the most recently awarded first, for
-// the featured train on Home (api/featured.go). Hard-rejected projects are
-// left out, as on profiles.
+// the featured train on Home (api/featured.go). Hard-rejected projects, and
+// those of people whose profile isn't public yet, are left out, as on profiles.
 func (q *Queries) ListAwardedProjects(ctx context.Context, maxRows int32) ([]ListAwardedProjectsRow, error) {
 	rows, err := q.db.Query(ctx, listAwardedProjects, maxRows)
 	if err != nil {
@@ -81,7 +81,7 @@ select projects.id, projects.user_id, projects.name, projects.description, proje
 from projects
 join users on users.id = projects.user_id
 join submissions s on s.project_id = projects.id and s.status = 'approved'
-where projects.resubmit_blocked_at is null
+where projects.resubmit_blocked_at is null and users.profile_public_at is not null
     and not (projects.id = any($1::bigint[]))
 group by projects.id, users.id
 order by max(coalesce(s.hq_reviewed_at, s.reviewed_at, s.submitted_at)) desc, projects.id desc

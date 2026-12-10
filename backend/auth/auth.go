@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -41,6 +43,10 @@ type Auth struct {
 	// The Slack IDs of the superadmins. Signing in makes the people listed
 	// superadmins and anyone else who was one an admin (db.SyncSuperadmins).
 	Superadmins []string
+	// SlackName looks up the name someone goes by on Slack, for the name
+	// people new to Crossroads start with. Nil (no Slack token) or failing,
+	// they start with their name from Hack Club Auth instead.
+	SlackName func(ctx context.Context, slackID string) (string, error)
 }
 
 // Routes are mounted at /auth. The callback path has to match the redirect URL
@@ -98,6 +104,12 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	if t, err := time.Parse(time.DateOnly, identity.Birthday); err == nil {
 		birthday = &t
 	}
+	returning, err := a.Queries.HCAUserExists(r.Context(), identity.ID)
+	if err != nil {
+		log.Printf("looking up user %s: %v", identity.ID, err)
+		http.Error(w, "Something went wrong signing in.", http.StatusInternalServerError)
+		return
+	}
 	user, err := a.Queries.UpsertUserFromHCA(r.Context(), db.UpsertUserFromHCAParams{
 		HcaID:              identity.ID,
 		SlackID:            nonEmpty(identity.SlackID),
@@ -115,6 +127,14 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		log.Printf("saving user %s: %v", identity.ID, err)
 		http.Error(w, "Something went wrong signing in.", http.StatusInternalServerError)
 		return
+	}
+	// Someone new starts with the name they go by on Slack, as one they
+	// chose, so signing in again leaves it alone. Without one, they keep
+	// their name from Hack Club Auth (the one the Unified YSWS DB gets).
+	if !returning && user.SlackID != nil && a.SlackName != nil {
+		if named, ok := a.nameFromSlack(r.Context(), user); ok {
+			user = named
+		}
 	}
 	// An admin may have given their email a role before they signed in.
 	_, err = a.Queries.ClaimRoleInvite(r.Context(), db.ClaimRoleInviteParams{Email: user.Email, ID: user.ID})
@@ -148,6 +168,44 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	})
 	next, _ = url.QueryUnescape(next)
 	http.Redirect(w, r, safeNext(next), http.StatusFound)
+}
+
+// nameFromSlack gives someone new the name they go by on Slack, cleaned as a
+// name they'd typed would be. ok is false if Slack doesn't say (or takes too
+// long), the name won't do, or saving it fails: then they keep the one they
+// have, and signing in goes on.
+func (a *Auth) nameFromSlack(ctx context.Context, user db.User) (db.User, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	name, err := a.SlackName(ctx, *user.SlackID)
+	if err != nil {
+		log.Printf("slack name of user %d: %v", user.ID, err)
+		return user, false
+	}
+	name, ok := CleanName(name)
+	if !ok {
+		return user, false
+	}
+	named, err := a.Queries.SetUserName(ctx, db.SetUserNameParams{ID: user.ID, Name: name, NameCustomized: true})
+	if err != nil {
+		log.Printf("saving slack name of user %d: %v", user.ID, err)
+		return user, false
+	}
+	return named, true
+}
+
+// MaxNameLength is the longest name someone can have, in characters.
+const MaxNameLength = 50
+
+// CleanName trims a name and the runs of spaces inside it. ok is false if
+// it's empty, too long, or has a character in it that can't be shown.
+func CleanName(name string) (string, bool) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || utf8.RuneCountInString(name) > MaxNameLength ||
+		strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+		return "", false
+	}
+	return name, true
 }
 
 // primaryAddress returns identity's primary mailing address as JSON for
@@ -342,13 +400,16 @@ type MeJSON struct {
 	// they've been asked).
 	DMsEnabled    bool  `json:"dms_enabled"`
 	OnLandingPage *bool `json:"on_landing_page"`
+	// Whether other people can see their profile: not until they've been
+	// told profiles are public and said to go ahead (api.goPublic).
+	ProfilePublic bool `json:"profile_public"`
 }
 
 func ToMeJSON(user *db.User) MeJSON {
 	admin, reviewer := user.Role.IsAdmin(), user.Role == db.UserRoleReviewer
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
-		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage}
+		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage, user.ProfilePublicAt != nil}
 }
 
 // Me responds with the signed-in user. Wrap it in RequireUser.

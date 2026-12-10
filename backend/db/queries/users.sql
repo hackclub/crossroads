@@ -41,6 +41,16 @@ returning *;
 update users set name = $2, name_customized = $3 where id = $1
 returning *;
 
+-- name: MakeProfilePublic :one
+-- They've seen that profiles are public and said to go ahead (migration 65).
+-- Going public again keeps when they first did.
+update users set profile_public_at = coalesce(profile_public_at, now()) where id = $1
+returning *;
+
+-- name: HCAUserExists :one
+-- Whether someone has signed in before: new people's names come from Slack.
+select exists (select 1 from users where hca_id = $1);
+
 -- name: SetUserSettings :one
 -- The settings page's choices; a null one stays as it is.
 update users

@@ -1,5 +1,5 @@
 -- name: ListPeople :many
--- People with a project on their profile (api/people.go), the most approved
+-- People with a public profile and a project on it (api/people.go), the most approved
 -- hours first, or sort_by: 'stamps' (the special stamps they have, coupons
 -- spent aside), 'tickets' (earned by their ships, as their profile shows)
 -- or 'joined' (the newest first). Ties go to the most approved hours.
@@ -17,8 +17,9 @@ with people as (
     from users u
     join projects p on p.user_id = u.id and p.resubmit_blocked_at is null
     left join submissions s on s.project_id = p.id
-    where sqlc.narg(pattern)::text is null
-        or (case when u.name_customized then u.name else split_part(trim(u.name), ' ', 1) end) ilike sqlc.narg(pattern)::text
+    where u.profile_public_at is not null
+        and (sqlc.narg(pattern)::text is null
+            or (case when u.name_customized then u.name else split_part(trim(u.name), ' ', 1) end) ilike sqlc.narg(pattern)::text)
     group by u.id
 )
 select id, name, name_customized, slack_id, created_at, projects, approved_seconds, stamps, tickets
@@ -43,12 +44,13 @@ where user_id = $1 and submission_id is not null;
 -- not_ids (the profile they're on, and themselves).
 select u.id from users u
 where u.id <> all(sqlc.arg(not_ids)::bigint[])
+    and u.profile_public_at is not null
     and exists (select 1 from projects p where p.user_id = u.id and p.resubmit_blocked_at is null)
 order by random()
 limit 1;
 
 -- name: ListPublicProjects :many
--- Every project on someone's profile (not hard-rejected), with its owner,
+-- Every project on a public profile (not hard-rejected), with its owner,
 -- as GET /people/projects lists them: the most approved hours first, or the
 -- most stamps stuck on it, the newest, or the most recently shipped. Only
 -- ships a profile shows count: approved ones, and the latest if it's in
@@ -70,6 +72,7 @@ with shown as (
                 and s.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check'))
         order by s.submitted_at desc limit 1) shipped on true
     where p.resubmit_blocked_at is null
+        and u.profile_public_at is not null
         and (sqlc.narg(pattern)::text is null or p.name ilike sqlc.narg(pattern)::text)
 )
 select id, name, description, repo_url, demo_url, screenshot_url, category, hardware, created_at,
