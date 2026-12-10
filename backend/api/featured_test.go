@@ -142,12 +142,14 @@ func TestFeaturedTrain(t *testing.T) {
 	projects := []int64{}
 	for i := range 7 {
 		slack := fmt.Sprintf("UMAKER%d", i)
-		_, ship := e.shipFor(t, slack, i+1)
+		maker, ship := e.shipFor(t, slack, i+1)
+		e.goPublic(t, maker)
 		e.approveAllTheWay(t, reviewer, ship)
 		projects = append(projects, e.projectOfShip(t, ship))
 	}
 	// One more, shipped and never reviewed: not featured.
-	e.shipFor(t, "UWAITING", 2)
+	waiting, _ := e.shipFor(t, "UWAITING", 2)
+	e.goPublic(t, waiting)
 
 	// No awards: the five most recently approved fill it, newest first.
 	got := featured()

@@ -14,6 +14,7 @@ func TestProfileBox(t *testing.T) {
 	ada := e.newUser(t, "UADA")
 	viewer := e.newUser(t, "UVIEWER")
 	other := e.newUser(t, "UOTHER")
+	e.goPublic(t, ada)
 
 	box := `<style>p { color: red }</style><p>Hello</p>`
 	e.mustCall(t, ada, http.StatusOK, "PUT", "/api/me/profile-box", map[string]string{"html": box}, nil)
@@ -107,6 +108,7 @@ func TestCorkboard(t *testing.T) {
 	admin := e.newAdmin(t)
 	ada := e.newUser(t, "UADA")
 	viewer := e.newUser(t, "UVIEWER")
+	e.goPublic(t, ada)
 	var olive int64
 	if err := e.pool.QueryRow(context.Background(), "insert into special_stamp_types (name, description, image_url, rarity, effect) values ('Olive', '', '/x.webp', 'common', 'none') returning id").Scan(&olive); err != nil {
 		t.Fatal(err)

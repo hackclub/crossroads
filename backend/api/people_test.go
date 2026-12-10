@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/scherepi/crossroads-backend/db"
 )
 
 type profile struct {
@@ -48,6 +50,16 @@ func (e *env) setName(t *testing.T, id int64, name string, customized bool) {
 	}
 }
 
+// goPublic makes users' profiles public, the way they would after being
+// told profiles are public (POST /me/profile-public). Until then nobody else
+// sees them or their projects.
+func (e *env) goPublic(t *testing.T, users ...*db.User) {
+	t.Helper()
+	for _, u := range users {
+		e.mustCall(t, u, http.StatusOK, "POST", "/api/me/profile-public", map[string]any{}, nil)
+	}
+}
+
 func TestProfiles(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)
@@ -56,6 +68,7 @@ func TestProfiles(t *testing.T) {
 	// Ada has an approved project, one rejected, one in review and one not
 	// shipped; and one hard-rejected, which nobody sees.
 	ada, approved := e.shipFor(t, "UADA", 3)
+	e.goPublic(t, ada)
 	e.setName(t, ada.ID, "Ada Lovelace", false)
 	e.approveAllTheWay(t, reviewer, approved)
 
@@ -136,7 +149,7 @@ func TestFindingPeople(t *testing.T) {
 	e.approveAllTheWay(t, reviewer, ship)
 	grace, _ := e.shipFor(t, "UGRACE", 1)
 	e.setName(t, grace.ID, "Grace_100% Hopper", true)
-	e.newUser(t, "UNOPROJECTS") // nothing to show
+	e.goPublic(t, viewer, ada, grace, e.newUser(t, "UNOPROJECTS")) // that one has nothing to show
 
 	find := func(q string) []personCard {
 		t.Helper()
@@ -207,12 +220,13 @@ func TestRandomPerson(t *testing.T) {
 	e.createProject(t, viewer, projectNamed("mine", "ht-mine"))
 	ada := e.newUser(t, "UADA")
 	e.createProject(t, ada, projectNamed("adas", "ht-ada"))
-	e.newUser(t, "UBOB") // no projects: nothing to see
+	bob := e.newUser(t, "UBOB") // no projects: nothing to see
 	carol := e.newUser(t, "UCAROL")
 	blocked := e.createProject(t, carol, projectNamed("blocked", "ht-carol"))
 	if _, err := e.pool.Exec(context.Background(), "update projects set resubmit_blocked_at = now() where id = $1", blocked.ID); err != nil {
 		t.Fatal(err)
 	}
+	e.goPublic(t, viewer, ada, bob, carol)
 
 	// On Ada's profile, there's nobody else: not the viewer, nor Bob or Carol.
 	e.mustCall(t, viewer, http.StatusNotFound, "GET", "/api/people/random?not="+itoa(ada.ID), nil, nil)
@@ -220,6 +234,7 @@ func TestRandomPerson(t *testing.T) {
 
 	dave := e.newUser(t, "UDAVE")
 	e.createProject(t, dave, projectNamed("daves", "ht-dave"))
+	e.goPublic(t, dave)
 	for range 5 {
 		var got struct{ ID int64 }
 		e.mustCall(t, viewer, http.StatusOK, "GET", "/api/people/random?not="+itoa(ada.ID), nil, &got)
@@ -265,6 +280,7 @@ func TestEveryonesProjects(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, "update projects set resubmit_blocked_at = now() where id = $1", blocked.ID); err != nil {
 		t.Fatal(err)
 	}
+	e.goPublic(t, viewer, ada, grace, carol)
 	// Two stamps stuck on Grace's sketch.
 	admin := e.newAdmin(t)
 	var olive int64
