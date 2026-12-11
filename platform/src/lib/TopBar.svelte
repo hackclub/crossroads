@@ -89,9 +89,9 @@
 
 <header class="topbar" data-press style="background-image: url({film})" bind:this={bar}>
 	<div class="window w-left">
-		<!-- The logo goes to Hack Club; the name goes back to the landing page. -->
+		<!-- The logo goes to Hack Club; the name goes to Home when signed in, else the landing page. -->
 		<a class="brand-logo" href="https://hackclub.com"><img src={logo} alt="Hack Club" width="60" height="60" /></a>
-		<a class="brand" href="/">Crossroads</a>
+		<a class="brand" href={session.me ? '/home' : '/'}>Crossroads</a>
 	</div>
 	<nav class="window w-mid" aria-label="Main">
 		{#each links as [href, label]}
