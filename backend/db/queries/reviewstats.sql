@@ -65,7 +65,8 @@ order by 1;
 select
     d.id, d.created_at, d.kind, d.stage, d.seconds, d.submission_id,
     users.id as reviewer_id, users.name as reviewer_name,
-    projects.name as project_name, makers.name as maker_name, submissions.new_seconds,
+    projects.name as project_name, makers.name as maker_name,
+    makers.first_name as maker_first_name, makers.last_name as maker_last_name, submissions.new_seconds,
     (d.stage = 'pending' and exists (
         select 1 from ship_events later
         where later.submission_id = d.submission_id and later.kind = 'sent_back' and later.id > d.id

@@ -750,6 +750,7 @@ var mcpRedacted = map[string]bool{
 	"address": true, "shipping_address": true,
 	"phone": true, "phone_number": true, "birthday": true,
 	"first_name": true, "last_name": true,
+	"owner_first_name": true, "owner_last_name": true, "maker_first_name": true, "maker_last_name": true,
 	"ip": true, "user_agent": true,
 }
 

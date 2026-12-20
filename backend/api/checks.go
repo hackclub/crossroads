@@ -311,6 +311,7 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	for _, p := range shared {
 		report.SharedLinks = append(report.SharedLinks, sharedLinkProjectJSON{
 			ID: p.ID, Name: p.Name, RepoURL: p.RepoUrl, DemoURL: p.DemoUrl, UserID: p.UserID, UserName: p.UserName,
+			FirstName: p.FirstName, LastName: p.LastName,
 		})
 		sharedNames = append(sharedNames, fmt.Sprintf("%q by %s", p.Name, p.UserName))
 	}

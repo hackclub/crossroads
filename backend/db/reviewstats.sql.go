@@ -69,7 +69,8 @@ const listReviews = `-- name: ListReviews :many
 select
     d.id, d.created_at, d.kind, d.stage, d.seconds, d.submission_id,
     users.id as reviewer_id, users.name as reviewer_name,
-    projects.name as project_name, makers.name as maker_name, submissions.new_seconds,
+    projects.name as project_name, makers.name as maker_name,
+    makers.first_name as maker_first_name, makers.last_name as maker_last_name, submissions.new_seconds,
     (d.stage = 'pending' and exists (
         select 1 from ship_events later
         where later.submission_id = d.submission_id and later.kind = 'sent_back' and later.id > d.id
@@ -92,18 +93,20 @@ type ListReviewsParams struct {
 }
 
 type ListReviewsRow struct {
-	ID            int64
-	CreatedAt     time.Time
-	Kind          ShipEventKind
-	Stage         SubmissionStatus
-	Seconds       *int32
-	SubmissionID  int64
-	ReviewerID    int64
-	ReviewerName  string
-	ProjectName   string
-	MakerName     string
-	NewSeconds    int32
-	LaterSentBack bool
+	ID             int64
+	CreatedAt      time.Time
+	Kind           ShipEventKind
+	Stage          SubmissionStatus
+	Seconds        *int32
+	SubmissionID   int64
+	ReviewerID     int64
+	ReviewerName   string
+	ProjectName    string
+	MakerName      string
+	MakerFirstName string
+	MakerLastName  string
+	NewSeconds     int32
+	LaterSentBack  bool
 }
 
 // Every review in [starts, ends), oldest first, optionally by one person:
@@ -128,6 +131,8 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 			&i.ReviewerName,
 			&i.ProjectName,
 			&i.MakerName,
+			&i.MakerFirstName,
+			&i.MakerLastName,
 			&i.NewSeconds,
 			&i.LaterSentBack,
 		); err != nil {

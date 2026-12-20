@@ -87,7 +87,9 @@ type queueItemJSON struct {
 	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
 	Hardware          bool       `json:"hardware"`
 	UserID            int64      `json:"user_id"`
-	UserName          string     `json:"user_name"`
+	UserName          string     `json:"user_name"`  // can be one they chose
+	FirstName         string     `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName          string     `json:"last_name"`
 	SlackID           *string    `json:"slack_id"`
 	Status            string     `json:"status"`
 	HackatimeProjects []string   `json:"hackatime_projects"`
@@ -191,6 +193,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			Hardware:          row.Hardware,
 			UserID:            row.UserID,
 			UserName:          row.UserName,
+			FirstName:         row.FirstName,
+			LastName:          row.LastName,
 			SlackID:           row.SlackID,
 			Status:            string(row.Status),
 			HackatimeProjects: row.HackatimeProjects,
@@ -367,7 +371,9 @@ func (a *API) skipSubmission(w http.ResponseWriter, r *http.Request) {
 
 type reviewUserJSON struct {
 	ID                 int64   `json:"id"`
-	Name               string  `json:"name"`
+	Name               string  `json:"name"`       // can be one they chose
+	FirstName          string  `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName           string  `json:"last_name"`
 	Email              string  `json:"email"`
 	SlackID            *string `json:"slack_id"`
 	VerificationStatus string  `json:"verification_status"`
@@ -380,12 +386,14 @@ type reviewUserJSON struct {
 }
 
 type sharedLinkProjectJSON struct {
-	ID       int64   `json:"id"`
-	Name     string  `json:"name"`
-	RepoURL  *string `json:"repo_url"`
-	DemoURL  *string `json:"demo_url"`
-	UserID   int64   `json:"user_id"`
-	UserName string  `json:"user_name"`
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	RepoURL   *string `json:"repo_url"`
+	DemoURL   *string `json:"demo_url"`
+	UserID    int64   `json:"user_id"`
+	UserName  string  `json:"user_name"`
+	FirstName string  `json:"first_name"` // legal, from Hack Club Auth (see reviewUserJSON)
+	LastName  string  `json:"last_name"`
 }
 
 type reviewHackatimeJSON struct {
@@ -669,7 +677,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		Project:       project,
 		ResubmitBlock: block,
 		User: reviewUserJSON{
-			ID: row.User.ID, Name: row.User.Name, Email: row.User.Email, SlackID: row.User.SlackID,
+			ID: row.User.ID, Name: row.User.Name, FirstName: row.User.FirstName, LastName: row.User.LastName,
+			Email: row.User.Email, SlackID: row.User.SlackID,
 			VerificationStatus: row.User.VerificationStatus, YSWSEligible: row.User.YswsEligible, ReviewerNote: row.User.ReviewerNote,
 			InEmporium: row.User.InEmporium(), EmporiumNote: row.User.EmporiumNote,
 		},
