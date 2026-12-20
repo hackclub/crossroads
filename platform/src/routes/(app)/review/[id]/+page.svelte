@@ -10,7 +10,8 @@
 	import { session, isAdmin } from '#lib/session.svelte.js';
 	import { hours, date, slackProfile } from '#lib/format.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
-	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
+	import LegalName from '#lib/review/LegalName.svelte';
+	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText, legalName } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
 	import ExcellenceAward from '#lib/review/ExcellenceAward.svelte';
@@ -126,8 +127,20 @@
 	// Who "Back to review" returns it to.
 	const approvedBy = $derived(approval?.actor?.name ?? 'the reviewer');
 	const fraudPass = $derived(shipEvents.findLast((e) => e.kind === 'fraud_pass'));
+	// The maker as Hack Club Auth has them, which is what the Unified YSWS DB
+	// gets: "" if there's no name on file.
+	const makerName = $derived(d ? legalName(d.user.first_name, d.user.last_name) : '');
 	const failing = $derived(d?.checks.filter((c) => c.status !== 'pass') ?? []);
 	const passing = $derived(d?.checks.filter((c) => c.status === 'pass') ?? []);
+	// The shared-links check's summary names the other projects' makers by the
+	// names they chose, since it also goes to AI pre-reviews and Sidekick. Here
+	// they're named as everywhere else in review: as Hack Club Auth has them.
+	function checkSummary(c) {
+		const shared = d.projects_sharing_links;
+		if (c.id !== 'shared_links' || !shared?.length) return c.summary;
+		const by = shared.map((s) => `"${s.name}" by ${legalName(s.first_name, s.last_name) || 'someone with no name on file'}`);
+		return `Also used by ${by.join(', ')}. A copied project, or one project split up to be paid twice?`;
+	}
 	// How much of the time Hackatime has now it logged as AI coding, as a
 	// rounded percentage. Over AI_LIMIT, the rail shows it in red.
 	const AI_LIMIT = 30;
@@ -403,7 +416,7 @@
 	let emporiumBusy = $state(false);
 	async function letIntoEmporium() {
 		const note = `for ${d.project.name}`;
-		if (!confirm(`Let ${d.user.name} into the Smugglers' Emporium ${note}?`)) return;
+		if (!confirm(`Let ${makerName || 'them'} into the Smugglers' Emporium ${note}?`)) return;
 		emporiumBusy = true;
 		try {
 			const r = await api('PATCH', `/admin/users/${d.user.id}`, { emporium_access: true, emporium_note: note });
@@ -538,7 +551,7 @@
 						{#if d.excellence || (d.user.id !== session.me.id && !d.resubmit_block)}<ExcellenceAward project={p} bind:excellence={d.excellence} />{/if}
 					</div>
 					<div class="maker small">
-						<strong>{d.user.name}</strong>
+						<strong><LegalName first={d.user.first_name} last={d.user.last_name} /></strong>
 						<span class="muted">{#if d.user.slack_id}<a href={slackProfile(d.user.slack_id)} target="_blank" rel="noreferrer" title="Their Slack profile">{d.user.slack_id}</a>{:else}no Slack{/if} · {d.user.verification_status}{d.user.ysws_eligible ? ', YSWS-eligible' : ', not YSWS-eligible'}</span>
 						{#if d.telescreen_url}
 							<a href={d.telescreen_url} target="_blank" rel="noreferrer" title="Their page on Telescreen" data-track="telescreen">Telescreen</a>
@@ -575,12 +588,12 @@
 						<ul class="checks">
 							{#each failing as c (c.id)}
 								{@const state = c.status === 'inconclusive' ? 'unknown' : c.severity === 'info' || c.severity === 'warn' ? 'warn' : 'fail'}
-								<li class={state} title={c.summary}>
+								<li class={state} title={checkSummary(c)}>
 									{@render icon(state)}
 									<div>
 										<strong>{c.status === 'inconclusive' ? "Couldn't check: " : ''}{c.name}</strong>
 										{#if c.fraud}<span class="tag">fraud signal</span>{/if}
-										{#if c.summary}<p>{c.summary}</p>{/if}
+										{#if c.summary}<p>{checkSummary(c)}</p>{/if}
 									</div>
 								</li>
 							{/each}
@@ -625,14 +638,14 @@
 									{/if}
 								</div>
 								<div class="stack-sm">
-									<h2>{d.user.name}</h2>
+									<h2><LegalName first={d.user.first_name} last={d.user.last_name} /></h2>
 									<p class="small muted">{d.user.email}</p>
 									{#if noteDraft === null}
 										{#if d.user.reviewer_note}<p class="pre small note full">{d.user.reviewer_note}</p>{/if}
 										<button class="link-btn small" onclick={() => (noteDraft = d.user.reviewer_note ?? '')}>{d.user.reviewer_note ? 'Edit the note on them' : 'Add a note on them'}</button>
 									{:else}
 										<label class="field">
-											<span>Note on {d.user.name}</span>
+											<span>Note on {makerName || 'them'}</span>
 											<textarea bind:value={noteDraft} data-track="reviewer-note" style="min-height: 80px"></textarea>
 											<small>Reviewers only. Shown on all their ships.</small>
 										</label>
@@ -670,7 +683,7 @@
 											<div class="row between small">
 												<span>
 													{#if adminNote}<span class="admin-tag">Admin note</span>{/if}
-													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{ev.actor?.name ?? 'Someone'}</strong> {eventLabel(ev)}{/if}
+													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{#if ev.actor?.id === d.user.id}<LegalName first={d.user.first_name} last={d.user.last_name} />{:else}{ev.actor?.name ?? 'Someone'}{/if}</strong> {eventLabel(ev)}{/if}
 													{#if ev.seconds != null} · {hours(ev.seconds)}{/if}
 													<span class="muted"> · ship #{ev.submission_id}</span>
 												</span>
@@ -944,7 +957,7 @@
 					<h2>Hard reject check</h2>
 					<p class="callout warn small">Hard-rejected, waiting for HQ or an admin to check it. Nothing has happened to the project yet, and its owner hasn't been told.</p>
 					{#if canManageRejections(session.me) && d.user.id !== session.me.id}
-						<HardRejectActions submissionId={sub.id} projectName={d.project.name} ownerName={d.user.name} held onchange={load} />
+						<HardRejectActions submissionId={sub.id} projectName={d.project.name} ownerName={makerName || undefined} held onchange={load} />
 					{/if}
 				{:else if !result}
 					<p class="callout info small">This ship has been decided: {STATUS_LABELS[sub.status] ?? sub.status}{sub.approved_seconds != null ? `, ${hours(sub.approved_seconds)}` : ''}.</p>

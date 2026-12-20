@@ -8,6 +8,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { hours, date } from '#lib/format.js';
 	import { canManageRejections } from '#lib/review.js';
+	import LegalName from '#lib/review/LegalName.svelte';
 
 	let { mode = 'past' } = $props();
 
@@ -85,7 +86,7 @@
 								{i.project_name}
 								{#if i.shipped_again}<span class="small muted"> · shipped again since</span>{/if}
 							</td>
-							<td>{i.user_name}</td>
+							<td><LegalName first={i.first_name} last={i.last_name} /></td>
 							<td><span class="badge {tone(i)}">{outcome(i)}</span></td>
 							<td class="num">{hours(i.new_seconds)}</td>
 							<td class="num">{i.approved_seconds != null ? hours(i.approved_seconds) : '–'}</td>

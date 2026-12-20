@@ -7,7 +7,8 @@
 	import { api, get, peek } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
 	import { hours, date, CATEGORY_LABELS } from '#lib/format.js';
-	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
+	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time, legalName } from '#lib/review.js';
+	import LegalName from '#lib/review/LegalName.svelte';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
 	import DerbyTagline from '#lib/review/DerbyTagline.svelte';
@@ -105,7 +106,7 @@
 	// time goes back to the queue's own order (Express first, then oldest).
 	const SORTS = {
 		project: (q) => q.project_name.toLowerCase(),
-		by: (q) => q.user_name.toLowerCase(),
+		by: (q) => legalName(q.first_name, q.last_name).toLowerCase() || '\uffff',
 		category: (q) => (q.category ? categoryLabel(q.category) : '\uffff'),
 		language: (q) => q.repo_language?.toLowerCase() ?? '\uffff',
 		claims: (q) => q.new_seconds,
@@ -222,7 +223,7 @@
 				{#each returned as q (q.id)}
 					<li class:mine={q.returned.to_me}>
 						<div class="what">
-							<span>{q.project_name} <span class="muted small">by {q.user_name}</span></span>
+							<span>{q.project_name} <span class="muted small">by <LegalName first={q.first_name} last={q.last_name} /></span></span>
 							<span class="small">
 								<span class="muted">{q.returned.by || 'Someone'} at {FROM[q.returned.from] ?? 'a later stage'}, for {q.returned.to_me ? 'you' : q.returned.to.name}:</span>
 								{q.returned.note}
@@ -294,7 +295,7 @@
 									{/if}
 								</div>
 							</td>
-							<td>{q.user_name}{#if q.mine} <span class="badge">You</span>{/if}</td>
+							<td><LegalName first={q.first_name} last={q.last_name} />{#if q.mine} <span class="badge">You</span>{/if}</td>
 							<td class="small">{#if q.category}{categoryLabel(q.category)}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="small">{#if q.repo_language}{q.repo_language}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="num">{hours(q.new_seconds)}</td>
