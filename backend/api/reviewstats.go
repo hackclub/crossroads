@@ -316,7 +316,9 @@ func (a *API) reviewLog(w http.ResponseWriter, r *http.Request, only *int64) {
 		Kind          string    `json:"kind"`
 		SubmissionID  int64     `json:"submission_id"`
 		ProjectName   string    `json:"project_name"`
-		MakerName     string    `json:"maker_name"`
+		MakerName     string    `json:"maker_name"`       // can be one they chose
+		MakerFirst    string    `json:"maker_first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+		MakerLast     string    `json:"maker_last_name"`
 		NewSeconds    int32     `json:"new_seconds"`
 		Seconds       *int32    `json:"seconds"`
 		LaterSentBack bool      `json:"later_sent_back"`
@@ -325,7 +327,8 @@ func (a *API) reviewLog(w http.ResponseWriter, r *http.Request, only *int64) {
 	for _, row := range rows {
 		out = append(out, reviewJSON{ID: row.ID, CreatedAt: row.CreatedAt, ReviewerID: row.ReviewerID, ReviewerName: row.ReviewerName,
 			Stage: string(row.Stage), Kind: string(row.Kind), SubmissionID: row.SubmissionID, ProjectName: row.ProjectName,
-			MakerName: row.MakerName, NewSeconds: row.NewSeconds, Seconds: row.Seconds, LaterSentBack: row.LaterSentBack})
+			MakerName: row.MakerName, MakerFirst: row.MakerFirstName, MakerLast: row.MakerLastName,
+			NewSeconds: row.NewSeconds, Seconds: row.Seconds, LaterSentBack: row.LaterSentBack})
 	}
 	respond.JSON(w, http.StatusOK, out)
 }

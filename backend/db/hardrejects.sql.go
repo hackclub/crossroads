@@ -81,6 +81,7 @@ select c.ship_event_id, c.submission_id, c.held, c.created_at,
     submissions.status, submissions.new_seconds,
     projects.id as project_id, projects.name as project_name,
     owner.id as owner_id, owner.name as owner_name,
+    owner.first_name as owner_first_name, owner.last_name as owner_last_name,
     coalesce(reviewer.name, case when e.robert then 'Robert (Hack Club Fraud Squad)' end, '')::text as reviewer_name,
     (select coalesce(-sum(stamp_ledger.amount), 0)
         from stamp_ledger
@@ -115,6 +116,8 @@ type ListWaitingHardRejectsRow struct {
 	ProjectName     string
 	OwnerID         int64
 	OwnerName       string
+	OwnerFirstName  string
+	OwnerLastName   string
 	ReviewerName    string
 	ForfeitedStamps int64
 	ShippedAgain    bool
@@ -145,6 +148,8 @@ func (q *Queries) ListWaitingHardRejects(ctx context.Context) ([]ListWaitingHard
 			&i.ProjectName,
 			&i.OwnerID,
 			&i.OwnerName,
+			&i.OwnerFirstName,
+			&i.OwnerLastName,
 			&i.ReviewerName,
 			&i.ForfeitedStamps,
 			&i.ShippedAgain,

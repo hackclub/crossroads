@@ -72,6 +72,11 @@ export const STATUS_LABELS = {
 export const statusTone = (status) =>
 	({ pending: 'info', fraud_check: 'warn', awaiting_hq: 'info', approved: 'good', rejected: 'warn', reject_check: 'warn' })[status] ?? '';
 
+// A maker's legal name, as Hack Club Auth has it and the Unified YSWS DB gets
+// it: "" if there's none on file. Review shows this, never the name they chose
+// for the site, since judging whether it's real is part of reviewing.
+export const legalName = (first, last) => [first, last].map((part) => part?.trim()).filter(Boolean).join(' ');
+
 // What each timeline event says, for the timeline on the review page.
 export const EVENT_LABELS = {
 	comment: 'commented',

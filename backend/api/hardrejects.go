@@ -39,7 +39,9 @@ type hardRejectJSON struct {
 	SubmissionID    int64     `json:"submission_id"`
 	ProjectID       int64     `json:"project_id"`
 	ProjectName     string    `json:"project_name"`
-	OwnerName       string    `json:"owner_name"`
+	OwnerName       string    `json:"owner_name"`       // can be one they chose
+	OwnerFirstName  string    `json:"owner_first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	OwnerLastName   string    `json:"owner_last_name"`
 	ReviewerName    string    `json:"reviewer_name"`
 	Stage           string    `json:"stage"` // where it was rejected: review, fraud, hq
 	Feedback        *string   `json:"feedback"`
@@ -66,7 +68,8 @@ func (a *API) hardRejectChecks(w http.ResponseWriter, r *http.Request) {
 	out := []hardRejectJSON{}
 	for _, row := range rows {
 		out = append(out, hardRejectJSON{SubmissionID: row.SubmissionID, ProjectID: row.ProjectID, ProjectName: row.ProjectName,
-			OwnerName: row.OwnerName, ReviewerName: row.ReviewerName, Stage: stageName(row.Stage), Feedback: row.Feedback,
+			OwnerName: row.OwnerName, OwnerFirstName: row.OwnerFirstName, OwnerLastName: row.OwnerLastName,
+			ReviewerName: row.ReviewerName, Stage: stageName(row.Stage), Feedback: row.Feedback,
 			Reason: row.Reason, NewSeconds: row.NewSeconds, RejectedAt: row.CreatedAt, Held: row.Held,
 			ForfeitedStamps: row.ForfeitedStamps, ShippedAgain: row.ShippedAgain})
 	}

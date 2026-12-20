@@ -661,6 +661,8 @@ select
     ) else 0 end::bigint as forfeited_stamps,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     coalesce(decider.name, '')::text as decided_by_name,
     exists (
         select 1 from submissions newer
@@ -701,6 +703,8 @@ type ListPastReviewsRow struct {
 	ForfeitedStamps int64
 	UserID          int64
 	UserName        string
+	FirstName       string
+	LastName        string
 	DecidedByName   string
 	ShippedAgain    bool
 }
@@ -731,6 +735,8 @@ func (q *Queries) ListPastReviews(ctx context.Context, arg ListPastReviewsParams
 			&i.ForfeitedStamps,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 			&i.DecidedByName,
 			&i.ShippedAgain,
 		); err != nil {
@@ -850,7 +856,8 @@ func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([
 }
 
 const listProjectsSharingLinks = `-- name: ListProjectsSharingLinks :many
-select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name
+select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name,
+    users.first_name, users.last_name
 from projects
 join users on users.id = projects.user_id
 where projects.id <> $1
@@ -870,12 +877,14 @@ type ListProjectsSharingLinksParams struct {
 }
 
 type ListProjectsSharingLinksRow struct {
-	ID       int64
-	Name     string
-	RepoUrl  *string
-	DemoUrl  *string
-	UserID   int64
-	UserName string
+	ID        int64
+	Name      string
+	RepoUrl   *string
+	DemoUrl   *string
+	UserID    int64
+	UserName  string
+	FirstName string
+	LastName  string
 }
 
 // Other projects, anyone's, with the same repo or demo link as these, ignoring
@@ -896,6 +905,8 @@ func (q *Queries) ListProjectsSharingLinks(ctx context.Context, arg ListProjects
 			&i.DemoUrl,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 		); err != nil {
 			return nil, err
 		}
@@ -928,6 +939,8 @@ select
     projects.hardware,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     users.slack_id,
     coalesce(reviewer.name, '')::text as reviewer_name,
     coalesce(claimer.name, '')::text as claimed_by_name,
@@ -998,6 +1011,8 @@ type ListReviewQueueRow struct {
 	Hardware          bool
 	UserID            int64
 	UserName          string
+	FirstName         string
+	LastName          string
 	SlackID           *string
 	ReviewerName      string
 	ClaimedByName     string
@@ -1042,6 +1057,8 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.Hardware,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 			&i.SlackID,
 			&i.ReviewerName,
 			&i.ClaimedByName,
