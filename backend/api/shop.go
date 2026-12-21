@@ -1,9 +1,8 @@
 package api
 
-// The shop sells the event ticket, price locks for it, physical items,
-// digital ones (sent by email, so no shipping address) and grants for
-// stamps. Buying anything needs an identity verified by
-// Hack Club Auth. tickets.go has ticket batches and price locks.
+// The shop sells the event ticket, price locks for it, physical items (and
+// digital ones, which work the same way) and grants for stamps. Buying
+// anything needs an identity verified by Hack Club Auth. tickets.go has ticket batches and price locks.
 
 import (
 	"context"
@@ -71,6 +70,9 @@ type shopItemJSON struct {
 	// Whether discount stamps go on it (coupons.go): never on the rail pass
 	// or its price lock, and admins untick it for anything else.
 	TakesCoupons bool `json:"takes_coupons"`
+	// Whether it comes first in the shop's default order, before what's on
+	// sale.
+	Featured bool `json:"featured"`
 	// The coupon the signed-in person stuck on it, if they have: price has
 	// it taken off. For a grant, both prices are one piece's. Not filled in
 	// for admins.
@@ -98,6 +100,7 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 		DiscountPercent:   item.DiscountPercent,
 		DiscountEndsAt:    item.DiscountEndsAt,
 		TakesCoupons:      takesCoupons(item),
+		Featured:          item.Featured,
 		Position:          item.Position,
 		BatchSize:         item.BatchSize,
 		BatchStep:         item.BatchStep,
@@ -381,7 +384,7 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if item.Kind == db.ShopItemKindPhysical && body.ShippingAddress == nil && locked.Address != nil {
+	if shipped(item.Kind) && body.ShippingAddress == nil && locked.Address != nil {
 		body.ShippingAddress = &db.Address{}
 		if err := json.Unmarshal(locked.Address, body.ShippingAddress); err != nil {
 			respond.ServerError(w, r, err)
@@ -390,10 +393,10 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 	}
 	var address []byte
 	switch {
-	case item.Kind == db.ShopItemKindPhysical && body.ShippingAddress == nil:
+	case shipped(item.Kind) && body.ShippingAddress == nil:
 		respond.Error(w, http.StatusUnprocessableEntity, "Add a shipping address so we can send it to you.")
 		return
-	case item.Kind == db.ShopItemKindPhysical:
+	case shipped(item.Kind):
 		if problem := cleanAddress(body.ShippingAddress); problem != "" {
 			respond.Error(w, http.StatusUnprocessableEntity, problem)
 			return
@@ -586,9 +589,9 @@ func (a *API) checkVerified(r *http.Request, user *db.User) (int, string) {
 	}
 }
 
-// sentToSomeone says if a kind is a thing someone gets: physical, shipped
-// to them, or digital, emailed to them.
-func sentToSomeone(kind db.ShopItemKind) bool {
+// shipped says if a kind is sold like a physical item, with a shipping
+// address. Digital is only a different label (migration 75).
+func shipped(kind db.ShopItemKind) bool {
 	return kind == db.ShopItemKindPhysical || kind == db.ShopItemKindDigital
 }
 
@@ -619,6 +622,8 @@ type shopItemFields struct {
 	Category optional[string] `json:"category"`
 	// Whether discount stamps go on it; true unless set.
 	TakesCoupons *bool `json:"takes_coupons"`
+	// Whether it comes first in the shop; false unless set.
+	Featured *bool `json:"featured"`
 	// Its own discount (sale.go): a percent from 1 to 99, or null for none,
 	// and when it ends by itself, or null for until it's taken off. Taking
 	// the percent off takes the end with it.
@@ -661,6 +666,9 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	}
 	if f.TakesCoupons != nil {
 		item.TakesCoupons = *f.TakesCoupons
+	}
+	if f.Featured != nil {
+		item.Featured = *f.Featured
 	}
 	if f.Position != nil {
 		item.Position = *f.Position
@@ -840,6 +848,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
+		Featured: item.Featured,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -898,13 +907,6 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
-	// Physical and digital items are sold the same way but for the address,
-	// so one can become the other. Nothing else changes kind: its orders and
-	// rules depend on it.
-	if item.Kind != before.Kind && !(sentToSomeone(before.Kind) && sentToSomeone(item.Kind)) {
-		respond.Error(w, http.StatusUnprocessableEntity, "Only physical and digital items can switch kinds.")
-		return
-	}
 	item, err = q.UpdateShopItem(r.Context(), db.UpdateShopItemParams{
 		ID: item.ID, Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
@@ -912,6 +914,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
+		Featured: item.Featured,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

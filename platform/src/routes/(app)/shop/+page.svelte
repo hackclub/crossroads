@@ -27,6 +27,8 @@
 	let message = $state(null); // { tone, text, verify? }
 	let buying = $state(null);
 	// The buy popup: which item, and (for physical items) a different address if they want one.
+	// Digital items are sold just like physical ones.
+	const shipped = (item) => item.kind === 'physical' || item.kind === 'digital';
 	let dialog;
 	let pending = $state(null); // the item being bought; a grant's has its price worked out
 	let other = $state(null); // null = ship to the Hack Club address
@@ -71,7 +73,9 @@
 		// Sorting is stable, so equal prices keep the featured order.
 		if (sort === 'price-asc') return list.toSorted((a, b) => a.price - b.price);
 		if (sort === 'price-desc') return list.toSorted((a, b) => b.price - a.price);
-		return list;
+		// Featured: the items ticked Featured, then what's on sale, most off
+		// first, then the rest, each in the admins' order.
+		return list.toSorted((a, b) => b.featured - a.featured || (off(b)?.percent ?? 0) - (off(a)?.percent ?? 0));
 	});
 	// null takes a filter off.
 	function setFilter(key, value) {
@@ -148,7 +152,7 @@
 				? { ...item, price: couponPrice(item, grantPrice(item)), coupon: item.coupon && { ...item.coupon, full_price: grantPrice(item) } }
 				: item;
 		// No address on Hack Club Auth: start with the form open.
-		other = item.kind === 'physical' && !address ? blank() : null;
+		other = shipped(item) && !address ? blank() : null;
 		dialogError = '';
 		message = null;
 		dialog.showModal();
@@ -160,7 +164,7 @@
 		dialogError = '';
 		buying = item.id;
 		try {
-			const body = item.kind === 'grant' ? { quantity: 1 } : item.kind === 'physical' && other ? { shipping_address: other } : undefined;
+			const body = item.kind === 'grant' ? { quantity: 1 } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
 			message = {
 				tone: 'good',
@@ -383,14 +387,12 @@
 				</p>
 			{:else if pending.kind === 'grant'}
 				<p class="small">That's {inHours(pending.price)} of approved time{pending.grant_cents_per_hour == null ? '' : ` at ${dollars(pending.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
-			{:else if pending.kind === 'digital'}
-				<p class="small">It's digital: we'll email it to you once an admin processes the order.</p>
 			{/if}
 			{#if pending.kind !== 'ticket' && pending.kind !== 'price_lock' && short}
 				<p class="callout warn">Your rail pass costs {ticket.price}. After this you'd need {short} more tickets (about {hoursFor(short)} approved hours) to buy it.</p>
 			{/if}
 
-			{#if pending.kind === 'physical'}
+			{#if shipped(pending)}
 				<div class="stack-sm">
 					<span class="ship-label">Ship to</span>
 					{#if other}

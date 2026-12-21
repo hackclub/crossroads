@@ -19,6 +19,8 @@
 	let dialog;
 	let pending = $state(null); // { item, pieces }
 	let other = $state(null); // a different address for physical items; null ships to the Hack Club one
+	// Digital items are sold just like physical ones.
+	const shipped = (item) => item.kind === 'physical' || item.kind === 'digital';
 	let dialogError = $state('');
 	let buying = $state(false);
 	let pieces = $state({}); // grant id -> pieces chosen
@@ -94,7 +96,7 @@
 		// full is the price before the item's discount and a discount stamp: a grant's stamp takes 10% off the whole order.
 		const full = item.kind === 'grant' ? grantPrice(item, n) : fullPrice(item);
 		pending = { item, pieces: n, full, price: item.kind === 'grant' ? couponPrice(item, full) : item.price };
-		other = item.kind === 'physical' && !session.me.address ? blank() : null;
+		other = shipped(item) && !session.me.address ? blank() : null;
 		dialogError = '';
 		message = null;
 		dialog.showModal();
@@ -106,7 +108,7 @@
 		dialogError = '';
 		buying = true;
 		try {
-			const body = item.kind === 'grant' ? { quantity: n } : item.kind === 'physical' && other ? { shipping_address: other } : undefined;
+			const body = item.kind === 'grant' ? { quantity: n } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
 			message = {
 				tone: 'good',
@@ -279,14 +281,12 @@
 			{#if item.coupon}<p class="small">Your {item.coupon.type.name} stamp takes {item.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if item.kind === 'grant'}
 				<p class="small">That's {stampHours(pending.price, rate)} of approved time{item.grant_cents_per_hour == null ? '' : ` at ${dollars(item.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
-			{:else if item.kind === 'digital'}
-				<p class="small">It's digital: we'll email it to you once an admin processes the order.</p>
 			{/if}
 			{#if ticketAfter(pending.price)}
 				{@const short = ticketAfter(pending.price)}
 				<p class="callout warn">Your rail pass costs {ticket.price}. After this you'd need {short} more tickets (about {hoursFor(short)} approved hours) to buy it.</p>
 			{/if}
-			{#if item.kind === 'physical'}
+			{#if shipped(item)}
 				<div class="stack-sm">
 					<span class="ship-label">Ship to</span>
 					{#if other}

@@ -1151,6 +1151,7 @@ type ShopItem struct {
 	TakesCoupons      bool
 	DiscountPercent   *int32
 	DiscountEndsAt    *time.Time
+	Featured          bool
 }
 
 type SlackChannelInvite struct {
