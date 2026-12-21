@@ -794,6 +794,29 @@ Both count from `review_settings.bonuses_from` (when migration 52 ran); the day 
 Shipment = { reviews: number; goal: number; tickets: number; earned: boolean; given: boolean; counting: boolean }
 ```
 
+### `GET /api/review/hardware-bank`
+
+The hardware bank at the top of the hardware queue, for the viewer (`backend/api/hardwarebank.go`, migration 78). From a bank's `starts_at` to its `ends_at` (the first runs to Friday midnight, Eastern), each review a reviewer makes in the hardware queue puts a ticket in their bank, a soft reject half of one (redos don't count). Which reviews were in the hardware queue is noted as they're made (`hardware_queue_events`), so a project switched to software later doesn't change it. If the hardware queue goes under `unlock_below` (5) before the end, the bank unlocks for good. Checked every minute, after each decision and on this route. Then each reviewer can claim theirs once, rounded up, onto their tickets as a `review_bonus` entry, for up to a week after the end. A locked bank is gone at the end. Claims wait for the reviewer's trial to pass.
+
+```ts
+{
+  bank: null | {
+    id: number; starts_at: string; ends_at: string; unlock_below: number;
+    queue: number;        // hardware ships waiting now
+    unlocked: boolean;
+    reviews: number;      // the viewer's hardware reviews in it
+    tickets: number;      // in their bank: a soft reject is 0.5
+    payout: number;       // what a claim gives: tickets rounded up
+    trial_passed: boolean;
+    claimed: null | { tickets: number; at: string };
+  }
+}
+```
+
+### `POST /api/review/hardware-bank/claim`
+
+Claims the viewer's bank: the same body as above, with `claimed` set. `409` if there's no bank, it's locked, it's empty, it's already claimed, or their trial hasn't passed.
+
 ### `POST /api/review/usage`
 
 How reviewers and admins use the platform (`backend/api/usage.go`, `platform/src/lib/usage.js`). Reviewer and admin pages send batches of `{events: [{kind, target, page, submission_id?, ms?}]}`, up to 100 at once → `204`. Participants get `403`: they're never tracked. `kind` is `page` (a page or tab), `link` (a resource opened from a ship: demo, repo, Telescreen, a GitHub commit…), `panel` (a tab clicked to), `view` (a part of the review page on screen, `ms` its total time), `edit` (a field changed, once per ship) or `action` (a button, a feedback template). `target` and `page` are slugs set in the frontend (`data-track` names), never typed text; malformed events are dropped, not refused.

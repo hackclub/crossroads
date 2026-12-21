@@ -812,6 +812,28 @@ type HardRejectCheck struct {
 	CreatedAt    time.Time
 }
 
+type HardwareBank struct {
+	ID          int64
+	StartsAt    time.Time
+	EndsAt      time.Time
+	UnlockBelow int32
+	UnlockedAt  *time.Time
+	CreatedAt   time.Time
+}
+
+type HardwareBankClaim struct {
+	ID         int64
+	BankID     int64
+	ReviewerID int64
+	Tickets    int32
+	LedgerID   int64
+	CreatedAt  time.Time
+}
+
+type HardwareQueueEvent struct {
+	ShipEventID int64
+}
+
 type HcbGrant struct {
 	ID          int64
 	UserID      int64

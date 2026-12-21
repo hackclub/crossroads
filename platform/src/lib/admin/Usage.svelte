@@ -76,9 +76,10 @@
 		claim: 'Claim',
 		'claim.renew': 'Renew claim',
 		'edit-review': 'Edit the review (HQ)',
-		emporium: 'Let into the Emporium'
+		emporium: 'Let into the Emporium',
+		'hardware-bank.claim': 'Claim the hardware bank'
 	};
-	const QUEUE_TABS = { review: 'first review queue', fraud: 'fraud check queue', hq: 'HQ sign-off queue', past: 'past reviews', rejected: 'rejected',
+	const QUEUE_TABS = { review: 'first review queue', hardware: 'hardware queue', fraud: 'fraud check queue', hq: 'HQ sign-off queue', past: 'past reviews', rejected: 'rejected',
 		checks: 'hard reject check', prereviews: 'pre-reviews', stats: 'review stats', pay: 'compensation' };
 	const ADMIN_TABS = { reviewers: 'review stats', usage: 'review stats', review: 'review settings', blocked: "can't ship again", stamps: 'special stamp types',
 		boxes: 'box types', shop: 'shop items', pay: 'reviewer pay', audit: 'audit log' };
