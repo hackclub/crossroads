@@ -215,29 +215,82 @@ func TestPhysicalItemsNeedAnAddress(t *testing.T) {
 	}
 }
 
-func TestDigitalItemsTakeNoAddress(t *testing.T) {
+func TestDigitalItemsWorkLikePhysicalOnes(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)
-	game := e.newItem(t, admin, map[string]any{"kind": "digital", "name": "A game", "price": 100})
+	game := e.newItem(t, admin, map[string]any{"kind": "digital", "name": "A game", "price": 100, "discount_percent": 10})
 	user := e.verifiedUser(t, admin, "U1", 1000)
-	if _, err := e.pool.Exec(context.Background(), `update users set address = '{"name": "Heidi T", "line_1": "15 Falls Rd", "city": "Shelburne", "country": "US"}' where id = $1`, user.ID); err != nil {
+
+	if status, _ := e.buy(t, user, game, nil); status != http.StatusUnprocessableEntity {
+		t.Errorf("no address: got %d, want 422", status)
+	}
+	status, o := e.buy(t, user, game, address)
+	if status != http.StatusCreated || o.ShippingAddress["city"] != "Shelburne" || o.Price != 90 {
+		t.Errorf("with an address: got %d %+v", status, o)
+	}
+}
+
+func TestFeaturedItems(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	mug := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Mug", "price": 100})
+	var got struct {
+		Featured bool `json:"featured"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(mug.ID), map[string]any{"featured": true}, &got)
+	if !got.Featured {
+		t.Error("featured didn't stick")
+	}
+	var items []struct {
+		Featured bool `json:"featured"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "GET", "/api/shop/items", nil, &items)
+	if len(items) != 1 || !items[0].Featured {
+		t.Errorf("the shop lists %+v", items)
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(mug.ID), map[string]any{"name": "Big mug"}, &got)
+	if !got.Featured {
+		t.Error("editing something else unfeatured it")
+	}
+}
+
+func TestItemsThatComeWithAStamp(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	var nothing stampType
+	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/special-stamp-types", map[string]any{"name": "Nothing", "rarity": "rare", "supply_cap": 1}, &nothing)
+	item := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Nothing", "price": 10, "special_stamp_type_id": nothing.ID})
+	user := e.verifiedUser(t, admin, "U1", 100)
+
+	var o struct {
+		ID           int64         `json:"id"`
+		SpecialStamp *specialStamp `json:"special_stamp"`
+	}
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp == nil || o.SpecialStamp.Type.Name != "Nothing" || o.SpecialStamp.SeenAt != nil {
+		t.Fatalf("the order came with %+v, want an unseen Nothing stamp", o.SpecialStamp)
+	}
+	var mine []specialStamp
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/special-stamps", nil, &mine)
+	if len(mine) != 1 || mine[0].ID != o.SpecialStamp.ID {
+		t.Errorf("their stamps are %+v", mine)
+	}
+
+	// Once the supply's gone, the order still goes through, without one.
+	o.SpecialStamp = nil
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp != nil {
+		t.Errorf("got a stamp past the supply cap: %+v", o.SpecialStamp)
+	}
+
+	// The stamp has to exist, and can't be the Stamp of Excellence.
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": 999999}, nil)
+	var award int64
+	if err := e.pool.QueryRow(context.Background(), "select id from special_stamp_types where reviewer_award").Scan(&award); err != nil {
 		t.Fatal(err)
 	}
-
-	if status, _ := e.buy(t, user, game, address); status != http.StatusUnprocessableEntity {
-		t.Errorf("address on a digital item: got %d, want 422", status)
-	}
-	status, o := e.buy(t, user, game, nil)
-	if status != http.StatusCreated || o.ShippingAddress != nil {
-		t.Errorf("got %d shipping to %v, want 201 and no address", status, o.ShippingAddress)
-	}
-
-	// Physical and digital switch; nothing else does.
-	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "physical"}, nil)
-	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "digital", "discount_percent": 10}, nil)
-	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "ticket", "max_per_user": 1}, nil)
-	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 100, "grant_cents": 500})
-	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(grant.ID), map[string]any{"kind": "digital", "grant_cents": nil}, nil)
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": award}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": nil}, nil)
 }
 
 func TestPhysicalItemsShipToTheHCAAddressByDefault(t *testing.T) {

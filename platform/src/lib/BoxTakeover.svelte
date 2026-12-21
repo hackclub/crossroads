@@ -83,11 +83,14 @@
 			{#if gift.box}
 				<p class="kicker">Shipped and approved</p>
 				<h1 id="takeover-title">{name} came with a stamp box!</h1>
+			{:else if gift.given.bought_with_order_id}
+				<p class="kicker">From the shop</p>
+				<h1 id="takeover-title">Your order came with a stamp!</h1>
 			{:else}
 				<p class="kicker">Special delivery</p>
 				<h1 id="takeover-title">The organizers sent you a stamp!</h1>
 			{/if}
-			<div class="spot"><span class="light" class:out={opening || stamp}></span><BoxOpening {stamp} label={gift.box ? `${name}'s stamp box` : 'A box from the organizers'} /></div>
+			<div class="spot"><span class="light" class:out={opening || stamp}></span><BoxOpening {stamp} label={gift.box ? `${name}'s stamp box` : gift.given.bought_with_order_id ? 'A box from the shop' : 'A box from the organizers'} /></div>
 			{#if error}<p class="callout warn small">{error}</p>{/if}
 			{#if stamp}
 				<div class="got" role="status">
