@@ -9,8 +9,9 @@
 	import { regionalPrices } from './regional-prices.js';
 
 	let items = $state([]);
+	let stampTypes = $state([]); // what an item can come with (the backend refuses the Stamp of Excellence)
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, hourly: false, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, featured: false, discount_percent: '', discount_ends: '', hcb: blankHCB() });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, hourly: false, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, featured: false, special_stamp_type_id: '', discount_percent: '', discount_ends: '', hcb: blankHCB() });
 	// How a grant's HCB card grants are set up (backend/api/hcbgrants.go).
 	// Empty uses HCB's defaults; the purpose defaults to the item's name, and
 	// the invite message and instructions to Crossroads' own, which the form
@@ -74,7 +75,7 @@
 
 	async function load() {
 		try {
-			items = await get('/admin/shop-items');
+			[items, stampTypes] = await Promise.all([get('/admin/shop-items'), get('/admin/special-stamp-types')]);
 		} catch (e) {
 			msg = { tone: 'warn', text: e.message };
 		}
@@ -109,6 +110,7 @@
 			// Discount stamps never go on them, whatever this says.
 			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons,
 			featured: !onePerPerson(f.kind) && f.featured,
+			special_stamp_type_id: f.special_stamp_type_id ? Number(f.special_stamp_type_id) : null,
 			discount_percent: discountable(f.kind) ? num(f.discount_percent) : null,
 			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null,
 			hcb: f.kind === 'grant' ? { ...unlessDefault(f.hcb), expiry_days: num(f.hcb.expiry_days) } : undefined
@@ -150,6 +152,7 @@
 			region_rule: i.regions?.rule ?? 'everywhere',
 			region_countries: (i.regions?.countries ?? []).join(', '),
 			category: i.category ?? '',
+			special_stamp_type_id: i.special_stamp_type_id ?? '',
 			discount_percent: i.discount_percent ?? '',
 			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : '',
 			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v || HCB_DEFAULTS[k] || (v ?? '')]))
@@ -176,7 +179,7 @@
 					{@const info = regionalPrices(i, session.me.stamps_per_hour)}
 					<tr class:open={opened === i.id}>
 						<td>{i.position}</td>
-						<td>{i.name}{#if i.featured} <span class="badge info">Featured</span>{/if}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if !i.takes_coupons && !onePerPerson(i.kind)} <span class="badge">No discount stamps</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
+						<td>{i.name}{#if i.featured} <span class="badge info">Featured</span>{/if}{#if i.special_stamp_type_id} <span class="badge">Comes with {stampTypes.find((t) => t.id === i.special_stamp_type_id)?.name ?? 'a'} stamp</span>{/if}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if !i.takes_coupons && !onePerPerson(i.kind)} <span class="badge">No discount stamps</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
 						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.grant_cents ? ` (${money(i.grant_cents)} pieces${i.grant_cents_per_hour == null ? '' : ` at ${money(i.grant_cents_per_hour)}/h`})` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
 						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}{#if i.discount_percent}<div class="small muted">{#if discountOver(i)}{i.discount_percent}% off ended {when(i.discount_ends_at)}{:else}<span class="badge good">{i.discount_percent}% off</span> {discounted(i.price, i.discount_percent)}{i.discount_ends_at ? ` until ${when(i.discount_ends_at)}` : ''}{/if}</div>{/if}</td>
 						<td>{i.stock ?? '∞'}</td>
@@ -243,6 +246,12 @@
 					</select>
 				</label>
 			{/if}
+			<label class="field"><span>Comes with a stamp <em>one for every order</em></span>
+				<select bind:value={form.special_stamp_type_id}>
+					<option value="">None</option>
+					{#each stampTypes as t}<option value={t.id}>{t.name} ({t.rarity})</option>{/each}
+				</select>
+			</label>
 		</div>
 		<div class="field">
 			<span>Image <em>optional</em></span>

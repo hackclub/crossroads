@@ -73,6 +73,8 @@ type shopItemJSON struct {
 	// Whether it comes first in the shop's default order, before what's on
 	// sale.
 	Featured bool `json:"featured"`
+	// The special stamp type buying it gives, one an order, or null.
+	SpecialStampTypeID *int64 `json:"special_stamp_type_id"`
 	// The coupon the signed-in person stuck on it, if they have: price has
 	// it taken off. For a grant, both prices are one piece's. Not filled in
 	// for admins.
@@ -87,29 +89,30 @@ var itemCategories = []string{"peripherals", "everyday", "games", "hardware"}
 
 func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 	return shopItemJSON{
-		ID:                item.ID,
-		Kind:              item.Kind,
-		Name:              item.Name,
-		Description:       item.Description,
-		ImageURL:          item.ImageUrl,
-		Price:             item.Price,
-		StipendCents:      item.StipendCents,
-		Stock:             item.Stock,
-		MaxPerUser:        item.MaxPerUser,
-		Active:            item.Active,
-		DiscountPercent:   item.DiscountPercent,
-		DiscountEndsAt:    item.DiscountEndsAt,
-		TakesCoupons:      takesCoupons(item),
-		Featured:          item.Featured,
-		Position:          item.Position,
-		BatchSize:         item.BatchSize,
-		BatchStep:         item.BatchStep,
-		Bought:            bought,
-		Emporium:          item.Emporium,
-		GrantCents:        item.GrantCents,
-		GrantCentsPerHour: item.GrantCentsPerHour,
-		Regions:           toRegionsJSON(item),
-		Category:          item.Category,
+		ID:                 item.ID,
+		Kind:               item.Kind,
+		Name:               item.Name,
+		Description:        item.Description,
+		ImageURL:           item.ImageUrl,
+		Price:              item.Price,
+		StipendCents:       item.StipendCents,
+		Stock:              item.Stock,
+		MaxPerUser:         item.MaxPerUser,
+		Active:             item.Active,
+		DiscountPercent:    item.DiscountPercent,
+		DiscountEndsAt:     item.DiscountEndsAt,
+		TakesCoupons:       takesCoupons(item),
+		Featured:           item.Featured,
+		SpecialStampTypeID: item.SpecialStampTypeID,
+		Position:           item.Position,
+		BatchSize:          item.BatchSize,
+		BatchStep:          item.BatchStep,
+		Bought:             bought,
+		Emporium:           item.Emporium,
+		GrantCents:         item.GrantCents,
+		GrantCentsPerHour:  item.GrantCentsPerHour,
+		Regions:            toRegionsJSON(item),
+		Category:           item.Category,
 	}
 }
 
@@ -180,6 +183,8 @@ type orderJSON struct {
 	GrantCents      *int32          `json:"grant_cents"`  // grants: what it's worth in all
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	// The special stamp the item came with, when buying it just now gave one.
+	SpecialStamp *specialStampJSON `json:"special_stamp,omitempty"`
 }
 
 func toOrderJSON(order db.Order, item db.ShopItem) orderJSON {
@@ -529,6 +534,11 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	stamp, err := giveBoughtStamp(r.Context(), q, item, order)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -540,7 +550,52 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 			log.Printf("refunding price locks: %v", err)
 		}
 	}
-	respond.JSON(w, http.StatusCreated, toOrderJSON(order, item))
+	j := toOrderJSON(order, item)
+	j.SpecialStamp = stamp
+	respond.JSON(w, http.StatusCreated, j)
+}
+
+// giveBoughtStamp gives the buyer the special stamp the item comes with, if
+// it comes with one and its supply hasn't run out. The stamp waits on Home
+// to be seen, like an admin's gift.
+func giveBoughtStamp(ctx context.Context, q *db.Queries, item db.ShopItem, order db.Order) (*specialStampJSON, error) {
+	if item.SpecialStampTypeID == nil {
+		return nil, nil
+	}
+	stampType, err := q.ClaimSpecialStampSupply(ctx, *item.SpecialStampTypeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil // all given out: the order still goes through
+	}
+	if err != nil {
+		return nil, err
+	}
+	stamp, err := q.GiveBoughtSpecialStamp(ctx, db.GiveBoughtSpecialStampParams{
+		UserID: order.UserID, SpecialStampTypeID: stampType.ID, BoughtWithOrderID: &order.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	j := toSpecialStampJSON(stamp, stampType)
+	return &j, nil
+}
+
+// stampProblem says what's wrong with the stamp an item gives, if anything:
+// it has to exist, and the Stamp of Excellence only comes from reviewers.
+func stampProblem(ctx context.Context, q *db.Queries, item db.ShopItem) (string, error) {
+	if item.SpecialStampTypeID == nil {
+		return "", nil
+	}
+	t, err := q.GetSpecialStampType(ctx, *item.SpecialStampTypeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "That special stamp type doesn't exist.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if t.ReviewerAward {
+		return "The Stamp of Excellence only comes from reviewers.", nil
+	}
+	return "", nil
 }
 
 // checkVerified returns a problem, and the status to respond with, unless
@@ -624,6 +679,8 @@ type shopItemFields struct {
 	TakesCoupons *bool `json:"takes_coupons"`
 	// Whether it comes first in the shop; false unless set.
 	Featured *bool `json:"featured"`
+	// The special stamp type buying it gives, one an order, or null for none.
+	SpecialStampTypeID optional[int64] `json:"special_stamp_type_id"`
 	// Its own discount (sale.go): a percent from 1 to 99, or null for none,
 	// and when it ends by itself, or null for until it's taken off. Taking
 	// the percent off takes the end with it.
@@ -669,6 +726,9 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	}
 	if f.Featured != nil {
 		item.Featured = *f.Featured
+	}
+	if f.SpecialStampTypeID.Set {
+		item.SpecialStampTypeID = f.SpecialStampTypeID.Value
 	}
 	if f.Position != nil {
 		item.Position = *f.Position
@@ -841,6 +901,13 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := a.Queries.WithTx(tx)
+	if problem, err := stampProblem(r.Context(), q, item); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	} else if problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
 	item, err = q.CreateShopItem(r.Context(), db.CreateShopItemParams{
 		Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
@@ -848,7 +915,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
-		Featured: item.Featured,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -907,6 +974,13 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
+	if problem, err := stampProblem(r.Context(), q, item); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	} else if problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
 	item, err = q.UpdateShopItem(r.Context(), db.UpdateShopItemParams{
 		ID: item.ID, Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
@@ -914,7 +988,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
-		Featured: item.Featured,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

@@ -117,6 +117,7 @@
 						? `Done: a ${dollars(order.grant_cents)} grant (order #${order.id}). We'll be in touch about getting it to you. Track it in My orders.`
 						: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
+			if (order.special_stamp) message.text += ` It came with the ${order.special_stamp.type.name} stamp: open it on Home.`;
 			dialog.close();
 			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
@@ -180,7 +181,7 @@
 			{@const cost = couponPrice(g, full)}
 			{@const reason = soldOutReason(g)}
 			<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-			<li class="grant" aria-labelledby="grant-{g.id}" data-coupon-item={takesCoupons(g) && !g.coupon ? g.id : undefined} class:coupon-over={coupons.drag?.over === g.id}>
+			<li class="grant" class:sold-out={g.stock === 0} aria-labelledby="grant-{g.id}" data-coupon-item={takesCoupons(g) && !g.coupon ? g.id : undefined} class:coupon-over={coupons.drag?.over === g.id}>
 				<div class="grant-text">
 					<CouponSpot {coupons} item={g} />
 					<h3 id="grant-{g.id}">{g.name}</h3>
@@ -233,7 +234,7 @@
 						{@const reason = soldOutReason(item)}
 						{@const short = item.price - stamps}
 						<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-						<li data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+						<li class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 							<div class="thumb-spot">
 								<div class="thumb">{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}</div>
 								<CouponSpot {coupons} {item} />
@@ -312,6 +313,8 @@
 </dialog>
 
 <style>
+	/* Sold out: greyed out, the disabled button saying so. */
+	.sold-out .thumb-spot, .sold-out .what, .sold-out .cost-col, .sold-out .grant-text { filter: grayscale(1); opacity: 0.5; }
 	/* Lamplight in a back room: a darker veil over the photo, warm brass
 	   for what matters, and the shop's own cards and buttons underneath. */
 	.emporium {

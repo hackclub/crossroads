@@ -177,6 +177,7 @@
 								? `Done: a ${dollars(order.grant_cents)} grant (order #${order.id}). We'll be in touch about getting it to you. Track it in My orders.`
 								: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
+			if (order.special_stamp) message.text += ` It came with the ${order.special_stamp.type.name} stamp: open it on Home.`;
 			dialog.close();
 			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
@@ -274,7 +275,7 @@
 				{#if item.kind === 'grant'}
 					{@const full = grantPrice(item)}
 					{@const cost = couponPrice(item, full)}
-					<article class="card item" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+					<article class="card item" class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 						<div class="thumb-spot">
 							<div class="thumb">
 								{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
@@ -301,7 +302,7 @@
 				{:else}
 				{@const was = fullPrice(item)}
 				<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-				<article class="card item" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+				<article class="card item" class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 					{#if off(item)}
 						<span class="sticker" style:--burst={burst} aria-hidden="true"><span><b>{off(item).percent}%</b>off</span></span>
 					{/if}
@@ -554,6 +555,8 @@
 
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.card-foot { margin-top: auto; padding-top: 8px; display: flex; }
+	/* Sold out: greyed out, the disabled button saying so. */
+	.sold-out .thumb-spot, .sold-out .info { filter: grayscale(1); opacity: 0.5; }
 	.card-foot .btn { width: 100%; white-space: normal; }
 	@media (max-width: 820px) {
 		/* Inside the page's narrow gutter. */

@@ -254,6 +254,45 @@ func TestFeaturedItems(t *testing.T) {
 	}
 }
 
+func TestItemsThatComeWithAStamp(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	var nothing stampType
+	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/special-stamp-types", map[string]any{"name": "Nothing", "rarity": "rare", "supply_cap": 1}, &nothing)
+	item := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Nothing", "price": 10, "special_stamp_type_id": nothing.ID})
+	user := e.verifiedUser(t, admin, "U1", 100)
+
+	var o struct {
+		ID           int64         `json:"id"`
+		SpecialStamp *specialStamp `json:"special_stamp"`
+	}
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp == nil || o.SpecialStamp.Type.Name != "Nothing" || o.SpecialStamp.SeenAt != nil {
+		t.Fatalf("the order came with %+v, want an unseen Nothing stamp", o.SpecialStamp)
+	}
+	var mine []specialStamp
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/special-stamps", nil, &mine)
+	if len(mine) != 1 || mine[0].ID != o.SpecialStamp.ID {
+		t.Errorf("their stamps are %+v", mine)
+	}
+
+	// Once the supply's gone, the order still goes through, without one.
+	o.SpecialStamp = nil
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp != nil {
+		t.Errorf("got a stamp past the supply cap: %+v", o.SpecialStamp)
+	}
+
+	// The stamp has to exist, and can't be the Stamp of Excellence.
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": 999999}, nil)
+	var award int64
+	if err := e.pool.QueryRow(context.Background(), "select id from special_stamp_types where reviewer_award").Scan(&award); err != nil {
+		t.Fatal(err)
+	}
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": award}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": nil}, nil)
+}
+
 func TestPhysicalItemsShipToTheHCAAddressByDefault(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)

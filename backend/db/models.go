@@ -1127,31 +1127,32 @@ type ShipPrereview struct {
 }
 
 type ShopItem struct {
-	ID                int64
-	Kind              ShopItemKind
-	Name              string
-	Description       string
-	ImageUrl          *string
-	Price             int32
-	StipendCents      *int32
-	Stock             *int32
-	MaxPerUser        *int32
-	Active            bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	Position          int32
-	BatchSize         *int32
-	BatchStep         *int32
-	Emporium          bool
-	GrantCents        *int32
-	GrantCentsPerHour *int32
-	RegionRule        string
-	RegionCountries   []string
-	Category          *string
-	TakesCoupons      bool
-	DiscountPercent   *int32
-	DiscountEndsAt    *time.Time
-	Featured          bool
+	ID                 int64
+	Kind               ShopItemKind
+	Name               string
+	Description        string
+	ImageUrl           *string
+	Price              int32
+	StipendCents       *int32
+	Stock              *int32
+	MaxPerUser         *int32
+	Active             bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Position           int32
+	BatchSize          *int32
+	BatchStep          *int32
+	Emporium           bool
+	GrantCents         *int32
+	GrantCentsPerHour  *int32
+	RegionRule         string
+	RegionCountries    []string
+	Category           *string
+	TakesCoupons       bool
+	DiscountPercent    *int32
+	DiscountEndsAt     *time.Time
+	Featured           bool
+	SpecialStampTypeID *int64
 }
 
 type SlackChannelInvite struct {
@@ -1194,6 +1195,7 @@ type SpecialStamp struct {
 	OrderID            *int64
 	AwardedProjectID   *int64
 	Seed               int32
+	BoughtWithOrderID  *int64
 }
 
 type SpecialStampType struct {
