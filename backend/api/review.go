@@ -633,6 +633,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		ProjectsSharingLinks []sharedLinkProjectJSON `json:"projects_sharing_links"`
 		Hackatime            *reviewHackatimeJSON    `json:"hackatime"`
 		HackatimeError       string                  `json:"hackatime_error,omitempty"`
+		// The project's Lapse timelapses (lapse.go).
+		Lapse *lapseReportJSON `json:"lapse"`
 		// The repo on GitHub, and its commits during this ship; null when the
 		// repo isn't on GitHub, or GitHub couldn't be asked (GitHubError).
 		GitHub      *github.Report `json:"github"`
@@ -687,6 +689,7 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		ProjectsSharingLinks:   report.SharedLinks,
 		Hackatime:              report.Hackatime,
 		HackatimeError:         report.HackatimeError,
+		Lapse:                  report.Lapse,
 		GitHub:                 report.GitHub,
 		GitHubError:            report.GitHubError,
 		UnifiedRecords:         report.Unified,

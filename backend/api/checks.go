@@ -48,6 +48,8 @@ type checkReport struct {
 	GitHub          *github.Report
 	GitHubError     string
 	Unified         []unified.Record // this project's links in the Unified YSWS DB, from other programs
+	// The project's Lapse timelapses (lapse.go).
+	Lapse *lapseReportJSON
 	// Hackatime's time and GitHub's commits per day (UTC) since the window
 	// started. Daily totals only: reviewers never see heartbeats.
 	Days        []dayJSON
@@ -163,10 +165,31 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 			timingsMu.Unlock()
 		})
 	}
+	// Lapse finds timelapses by Hackatime account number, which comes with
+	// Hackatime's stats.
+	statsDone := make(chan struct{})
+	linkedTimelapses, err := a.Queries.ListProjectTimelapses(ctx, project.ID)
+	if err != nil {
+		return report, err
+	}
+	ask("lapse", func() {
+		report.Lapse = a.lapseEvidence(ctx, user, s.HackatimeProjects, linkedTimelapses, func() string {
+			<-statsDone
+			if statsErr != nil {
+				return ""
+			}
+			return stats.UserID
+		}, since)
+	})
 	if user.SlackID != nil {
 		ask("hackatime", func() {
+			defer close(statsDone)
 			stats, statsErr = a.Hackatime.Stats(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
+	} else {
+		close(statsDone)
+	}
+	if user.SlackID != nil {
 		ask("hackatime-ai", func() {
 			aiSeconds, aiErr = a.Hackatime.AISeconds(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
@@ -233,6 +256,7 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		}
 	}
 	report.Checks = append(report.Checks, hackatimeCheck, drop)
+	report.Checks = append(report.Checks, lapseChecks(report.Lapse, project.Hardware)...)
 
 	// The repo (Sidekick's D3 and G1).
 	repoCheck := check{ID: "repo_works", Name: "Repo link opens, and the repo is public", Severity: "fail"}

@@ -1011,6 +1011,13 @@ type ProjectHackatimeProject struct {
 	ProjectID        int64
 }
 
+type ProjectTimelapse struct {
+	LapseID   string
+	ProjectID int64
+	UserID    int64
+	CreatedAt time.Time
+}
+
 type ReviewBonus struct {
 	ID         int64
 	ReviewerID int64
