@@ -22,6 +22,7 @@
 	import GitHubPanel from '#lib/review/GitHubPanel.svelte';
 	import HackatimePanel from '#lib/review/HackatimePanel.svelte';
 	import LapsePanel from '#lib/review/LapsePanel.svelte';
+	import HardwarePanel from '#lib/review/HardwarePanel.svelte';
 	import { usage, track } from '#lib/usage.js';
 
 	// The page comes in two parts.
@@ -33,7 +34,7 @@
 	//     filled in when it comes.
 	// Both start from the last answers, if this ship has been opened (or its
 	// link pointed at) before.
-	const EVIDENCE = ['checks', 'projects_sharing_links', 'hackatime', 'hackatime_error', 'github', 'github_error', 'unified_records', 'unified_person', 'unified_person_error', 'days', 'commit_seconds', 'after_last_commit_seconds', 'commit_time_error', 'window_start', 'telescreen_hackatime_url', 'lapse'];
+	const EVIDENCE = ['checks', 'projects_sharing_links', 'hackatime', 'hackatime_error', 'github', 'github_error', 'unified_records', 'unified_person', 'unified_person_error', 'days', 'commit_seconds', 'after_last_commit_seconds', 'commit_time_error', 'window_start', 'telescreen_hackatime_url', 'lapse', 'hardware'];
 	const NO_EVIDENCE = { ...Object.fromEntries(EVIDENCE.map((k) => [k, null])), checks: [], projects_sharing_links: [], days: [] };
 	const only = (from, keep) => Object.fromEntries(Object.entries(from).filter(([k]) => EVIDENCE.includes(k) === keep));
 	const corePath = (id) => `/review/submissions/${id}?evidence=0`;
@@ -273,7 +274,9 @@
 	// who moves it to the other queue carries on in theirs.
 	const queueStage = $derived.by(() => {
 		const s = (d?.can_decide && stage) || result?.stage || stage || 'review';
-		return s === 'review' && openedAs?.hardware ? 'hardware' : s;
+		if (openedAs?.hardware && s === 'review') return 'hardware';
+		if (openedAs?.hardware && s === 'fraud') return 'hardware_fraud';
+		return s;
 	});
 	// Next review: skip this ship if it's still waiting for you (so the queue
 	// doesn't hand it straight back), then claim the next one.
@@ -297,8 +300,9 @@
 	// then the pre-review, GitHub and Hackatime. Each ship opens on the first.
 	// The pre-review tab only for those an admin lets see them.
 	// Lapse: for hardware, and any ship with timelapses.
-	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['github', 'GitHub'], ['hackatime', 'Hackatime'], ['lapse', 'Lapse']];
-	const TABS = $derived(ALL_TABS.filter(([key]) => (key !== 'prereview' || d?.prereviews_visible) && (key !== 'lapse' || d?.project?.hardware || d?.lapse?.timelapses?.length)));
+	// Hardware: the repo's design files, Fabricate's checklist and the BOM.
+	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['hardware', 'Hardware'], ['github', 'GitHub'], ['hackatime', 'Hackatime'], ['lapse', 'Lapse']];
+	const TABS = $derived(ALL_TABS.filter(([key]) => (key !== 'prereview' || d?.prereviews_visible) && (key !== 'lapse' || d?.project?.hardware || d?.lapse?.timelapses?.length) && (key !== 'hardware' || d?.project?.hardware)));
 	const AI_COUNTS = { none: 'no AI seen', low: 'a little AI', medium: 'some AI', high: 'mostly AI' };
 	let tab = $state('checks');
 	// On the Lapse tab with timelapses to watch, the project above folds into
@@ -639,6 +643,7 @@
 							{:else if key === 'checks'}<span class="count" class:bad={failing.length}>{failing.length ? `${failing.length} to look at` : 'all passed'}</span>
 							{:else if key === 'prereview'}<span class="count" class:bad={d.prereview?.ai_usage?.level === 'medium' || d.prereview?.ai_usage?.level === 'high'}>{d.prereview ? (AI_COUNTS[d.prereview.ai_usage?.level] ?? 'ready') : 'none yet'}</span>
 							{:else if key === 'github'}<span class="count">{d.github ? `${d.github.commits.length}${d.github.truncated ? '+' : ''} commits` : 'no data'}</span>
+							{:else if key === 'hardware'}<span class="count" class:bad={d.checks?.some((c) => c.id.startsWith('hw_') && c.status === 'fail' && c.severity === 'warn')}>{d.hardware ? `${d.hardware.files.counts.pcb ?? 0} PCB · ${(d.hardware.files.counts.cad ?? 0) + (d.hardware.files.counts.step ?? 0)} CAD` : 'no data'}</span>
 							{:else if key === 'lapse'}<span class="count" class:bad={d.checks?.some((c) => c.id.startsWith('lapse_') && c.status === 'fail')}>{d.lapse?.timelapses?.length ? hours(d.lapse.seconds) : 'none'}</span>
 							{:else}<span class="count">{d.hackatime ? hours(d.hackatime.seconds) : 'no data'}</span>{/if}
 						</button>
@@ -784,6 +789,14 @@
 								commitSeconds={d.commit_seconds} afterLastCommit={d.after_last_commit_seconds} commitTimeError={d.commit_time_error} />
 						{/if}
 					</div>
+				{:else if tab === 'hardware'}
+					<div class="tab-panel part" role="tabpanel" id="panel-hardware" data-track-view="tab.hardware" aria-labelledby="tab-hardware">
+						{#if waiting}
+							<p class="muted" role="status">Asking GitHub for the repo's files…</p>
+						{:else}
+							<HardwarePanel hardware={d.hardware} submissionId={sub.id} checks={d.checks} repoUrl={p.repo_url} demoUrl={p.demo_url} />
+						{/if}
+					</div>
 				{:else if tab === 'lapse'}
 					<div class="tab-panel part" role="tabpanel" id="panel-lapse" data-track-view="tab.lapse" aria-labelledby="tab-lapse">
 						{#if waiting}
@@ -835,7 +848,7 @@
 				{/if}
 				{#if stage && d.can_decide}
 					<form class="decision" onsubmit={decide} data-track-view="decision">
-						<h2>{STAGES[stage].label}</h2>
+						<h2>{STAGES[queueStage].label}</h2>
 						<div class="form-cols">
 							<div class="form-a">
 								{#if stage === 'review' && returnedBy}
@@ -984,7 +997,7 @@
 						</div>
 					</form>
 				{:else if stage}
-					<h2>{STAGES[stage].label}</h2>
+					<h2>{STAGES[queueStage].label}</h2>
 					<p class="callout info small">{d.cant_decide_reason}</p>
 				{:else if sub.status === 'reject_check'}
 					<h2>Hard reject check</h2>

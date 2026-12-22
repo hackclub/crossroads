@@ -323,7 +323,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	// Whether the review pages show pre-reviews (prereview.go).
 	canPrereview := false
-	if p := permissionsOf(user); p.Review || p.FraudReview || p.HQReview {
+	if p := permissionsOf(user); p.any() {
 		settings, err := a.Queries.GetReviewSettings(r.Context())
 		if err != nil {
 			respond.ServerError(w, r, err)

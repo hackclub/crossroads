@@ -447,6 +447,7 @@ with waiting as (
         (case
             when s.status = 'pending' and projects.hardware then 'hardware'
             when s.status = 'pending' then 'review'
+            when s.status = 'fraud_check' and projects.hardware then 'hardware_fraud'
             when s.status = 'fraud_check' then 'fraud'
             else 'hq'
         end)::text as stage,
@@ -489,8 +490,8 @@ type WaitingByStageRow struct {
 // The review page's Review stats tab and the admin page's (api/reviewstats.go,
 // reviewInsights).
 // What's waiting in each queue now: how many, the median and average wait
-// and the oldest. The first review is two queues, software (review) and
-// hardware; the others are fraud and hq. A ship's wait at a stage starts
+// and the oldest. The first review and the fraud check are two queues each,
+// software (review, fraud) and hardware (hardware, hardware_fraud); then hq. A ship's wait at a stage starts
 // when it got there: its last approval, pass, send-back, reopening or flag,
 // or when it was shipped. Queues with nothing waiting aren't listed.
 func (q *Queries) WaitingByStage(ctx context.Context) ([]WaitingByStageRow, error) {

@@ -121,10 +121,11 @@ type returnedJSON struct {
 }
 
 type queueCountsJSON struct {
-	Review   int64 `json:"review"` // software ships waiting for a reviewer
-	Hardware int64 `json:"hardware"`
-	Fraud    int64 `json:"fraud"`
-	HQ       int64 `json:"hq"`
+	Review        int64 `json:"review"` // software ships waiting for a reviewer
+	Hardware      int64 `json:"hardware"`
+	Fraud         int64 `json:"fraud"` // software ships at the fraud check
+	HardwareFraud int64 `json:"hardware_fraud"`
+	HQ            int64 `json:"hq"`
 }
 
 func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
@@ -136,6 +137,8 @@ func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
 			counts.Hardware += row.Count
 		case row.Status == db.SubmissionStatusPending:
 			counts.Review += row.Count
+		case row.Status == db.SubmissionStatusFraudCheck && row.Hardware:
+			counts.HardwareFraud += row.Count
 		case row.Status == db.SubmissionStatusFraudCheck:
 			counts.Fraud += row.Count
 		case row.Status == db.SubmissionStatusAwaitingHq:
@@ -146,21 +149,25 @@ func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
 }
 
 // stageParam reads a queue name: "review" (software ships waiting for a
-// reviewer), "hardware" (hardware ones), "fraud" or "hq". hardware says which
-// of the first two it is, and is nil for the later stages, which hold both.
-// If ok is false, it has already responded.
+// reviewer), "hardware" (hardware ones), "fraud" (software ships at the fraud
+// check), "hardware_fraud" (hardware ones) or "hq". hardware says which kind
+// of ship the queue holds, and is nil for HQ's, which holds both. If ok is
+// false, it has already responded.
 func stageParam(w http.ResponseWriter, name string) (status db.SubmissionStatus, hardware *bool, ok bool) {
 	switch name {
 	case "", "review":
 		return db.SubmissionStatusPending, new(false), true
 	case "hardware":
 		return db.SubmissionStatusPending, new(true), true
+	case "fraud":
+		return db.SubmissionStatusFraudCheck, new(false), true
+	case "hardware_fraud":
+		return db.SubmissionStatusFraudCheck, new(true), true
+	case "hq":
+		return db.SubmissionStatusAwaitingHq, nil, true
 	}
-	status, ok = stageStatuses[name]
-	if !ok {
-		respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "hardware", "fraud" or "hq".`)
-	}
-	return status, nil, ok
+	respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "hardware", "fraud", "hardware_fraud" or "hq".`)
+	return "", nil, false
 }
 
 // reviewQueue is GET /review/queue?stage=review|hardware|fraud|hq: the ships
@@ -257,8 +264,8 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !permissionsOf(reviewer).canDecide(status) {
-		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabels[status]+".")
+	if !permissionsOf(reviewer).canDecide(status, hardware != nil && *hardware) {
+		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(status, hardware != nil && *hardware)+".")
 		return
 	}
 	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{
@@ -302,8 +309,8 @@ func (a *API) claimSubmission(w http.ResponseWriter, r *http.Request) {
 	case !inReview(row.Submission.Status):
 		respond.Error(w, http.StatusConflict, "This submission has already been "+string(row.Submission.Status)+".")
 		return
-	case !permissionsOf(reviewer).canDecide(row.Submission.Status):
-		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabels[row.Submission.Status]+".")
+	case !permissionsOf(reviewer).canDecide(row.Submission.Status, row.Project.Hardware):
+		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(row.Submission.Status, row.Project.Hardware)+".")
 		return
 	}
 	s, err := a.Queries.ClaimSubmission(r.Context(), db.ClaimSubmissionParams{UserID: &reviewer.ID, ID: id})
@@ -612,8 +619,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		cantDecide = "It's been " + string(s.Status) + "."
 	case row.User.ID == viewer.ID:
 		cantDecide = "It's your own project."
-	case !permissionsOf(viewer).canDecide(s.Status):
-		cantDecide = "You can't decide ships at " + stageLabels[s.Status] + "."
+	case !permissionsOf(viewer).canDecide(s.Status, row.Project.Hardware):
+		cantDecide = "You can't decide ships at " + stageLabel(s.Status, row.Project.Hardware) + "."
 	case claim != nil && claim.UserID != viewer.ID:
 		cantDecide = claim.Name + " is reviewing this right now."
 	}
@@ -635,6 +642,9 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		HackatimeError       string                  `json:"hackatime_error,omitempty"`
 		// The project's Lapse timelapses (lapse.go).
 		Lapse *lapseReportJSON `json:"lapse"`
+		// A hardware project's design files and bill of materials
+		// (hardwarechecks.go); null for software, and when GitHub couldn't say.
+		Hardware *hardwareReportJSON `json:"hardware"`
 		// The repo on GitHub, and its commits during this ship; null when the
 		// repo isn't on GitHub, or GitHub couldn't be asked (GitHubError).
 		GitHub      *github.Report `json:"github"`
@@ -690,6 +700,7 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		Hackatime:              report.Hackatime,
 		HackatimeError:         report.HackatimeError,
 		Lapse:                  report.Lapse,
+		Hardware:               report.Hardware,
 		GitHub:                 report.GitHub,
 		GitHubError:            report.GitHubError,
 		UnifiedRecords:         report.Unified,

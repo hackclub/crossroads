@@ -50,6 +50,9 @@ type checkReport struct {
 	Unified         []unified.Record // this project's links in the Unified YSWS DB, from other programs
 	// The project's Lapse timelapses (lapse.go).
 	Lapse *lapseReportJSON
+	// A hardware project's design files and bill of materials
+	// (hardwarechecks.go); nil for software, and when GitHub couldn't say.
+	Hardware *hardwareReportJSON
 	// Hackatime's time and GitHub's commits per day (UTC) since the window
 	// started. Daily totals only: reviewers never see heartbeats.
 	Days        []dayJSON
@@ -204,6 +207,9 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	switch {
 	case onGitHub && a.GitHub != nil:
 		ask("github", func() { gh, ghErr = a.GitHub.Activity(ctx, repoURL, since, s.CountedAt) })
+		if project.Hardware {
+			ask("github-files", func() { report.Hardware = a.hardwareEvidence(ctx, repoURL) })
+		}
 		if user.SlackID != nil && len(s.HackatimeProjects) > 0 {
 			ask("hackatime-spans", func() {
 				spans, spansErr = a.Hackatime.Spans(ctx, *user.SlackID, s.HackatimeProjects, since, s.CountedAt)
@@ -328,6 +334,12 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 			commits.Summary = fmt.Sprintf("%d%s commit%s %s.", len(gh.Commits), more(gh.Truncated), plural(len(gh.Commits)), when)
 		}
 		report.Checks = append(report.Checks, commits)
+		if project.Hardware {
+			report.Checks = append(report.Checks, hardwareChecks(report.Hardware, gh.Readme)...)
+		}
+	}
+	if report.GitHub == nil {
+		report.Hardware = nil
 	}
 
 	// Projects sharing links, here and in the Unified YSWS DB (Sidekick's AT1).

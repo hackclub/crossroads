@@ -431,7 +431,7 @@ func (a *API) reviewInsights(w http.ResponseWriter, r *http.Request) {
 
 	// Every queue, waiting or not, in the order a ship goes through them.
 	type waitJSON struct {
-		Stage              string   `json:"stage"` // review, hardware, fraud, hq: the queue tabs' keys
+		Stage              string   `json:"stage"` // review, hardware, fraud, hardware_fraud, hq: the queue tabs' keys
 		Waiting            int64    `json:"waiting"`
 		MedianWaitSeconds  *float64 `json:"median_wait_seconds"`
 		AverageWaitSeconds *float64 `json:"average_wait_seconds"`
@@ -440,7 +440,7 @@ func (a *API) reviewInsights(w http.ResponseWriter, r *http.Request) {
 		OldestWaitSeconds  *int64   `json:"oldest_wait_seconds"`
 	}
 	stages := []waitJSON{}
-	for _, key := range []string{"review", "hardware", "fraud", "hq"} {
+	for _, key := range []string{"review", "hardware", "fraud", "hardware_fraud", "hq"} {
 		out := waitJSON{Stage: key}
 		for _, row := range waiting {
 			if row.Stage == key {
