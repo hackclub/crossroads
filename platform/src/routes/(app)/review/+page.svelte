@@ -270,7 +270,7 @@
 
 	{#if shown.length}
 		<div class="card table-wrap">
-			<table>
+			<table class="queue">
 				<thead>
 					<tr>
 						{#snippet head(key, label, num = false)}
@@ -312,7 +312,7 @@
 								{:else}<span class="muted" aria-label="Nobody">–</span>{/if}
 								{#if q.skipped_by_me}<br /><span class="muted">You skipped it</span>{/if}
 							</td>
-							<td><a class="btn small {q.mine ? 'ghost' : 'primary'}" href="/review/{q.id}">{q.mine ? 'View' : 'Open'}</a></td>
+							<td class="open"><a class="btn small {q.mine ? 'ghost' : 'primary'}" href="/review/{q.id}">{q.mine ? 'View' : 'Open'}</a></td>
 						</tr>
 					{/each}
 				</tbody>
@@ -342,6 +342,12 @@
 	.chip-count { font-size: 0.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.chip[aria-pressed='true'] .chip-count { color: inherit; }
 	/* Column heads that sort. */
+	/* The queue has up to ten columns: tighter than the site's tables, so it
+	   fits the card without scrolling sideways, and the button never wraps. */
+	.queue { font-size: 20px; }
+	.queue :is(th, td) { padding: 8px 10px; }
+	.queue thead th { font-size: 21px; }
+	.queue .open { width: 1%; white-space: nowrap; text-align: right; }
 	th .sort { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; white-space: nowrap; }
 	th .sort:hover { text-decoration: underline; }
 	th .arrow { display: inline-block; min-width: 1em; }
