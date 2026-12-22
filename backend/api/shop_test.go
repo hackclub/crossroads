@@ -228,6 +228,13 @@ func TestDigitalItemsWorkLikePhysicalOnes(t *testing.T) {
 	if status != http.StatusCreated || o.ShippingAddress["city"] != "Shelburne" || o.Price != 90 {
 		t.Errorf("with an address: got %d %+v", status, o)
 	}
+
+	// Physical and digital switch, even once bought; nothing else does.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "physical"}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "digital"}, nil)
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "ticket", "max_per_user": 1, "discount_percent": nil}, nil)
+	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 100, "grant_cents": 500})
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(grant.ID), map[string]any{"kind": "digital", "grant_cents": nil}, nil)
 }
 
 func TestFeaturedItems(t *testing.T) {
