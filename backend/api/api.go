@@ -190,6 +190,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/queue", a.reviewQueue)
 		r.Get("/stats", a.reviewStats)
 		r.Get("/bonuses", a.reviewBonuses)
+		r.Get("/hardware-bank", a.hardwareBank)
+		r.Post("/hardware-bank/claim", a.claimHardwareBank)
 		r.Post("/usage", a.recordUsage)
 		r.Get("/reviewer-stats", a.reviewReviewerStats)
 		r.Get("/reviews", a.reviewReviewLog)

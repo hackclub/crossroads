@@ -153,8 +153,9 @@ func (a *API) giveBonus(ctx context.Context, k bonusKey) error {
 	return tx.Commit(ctx)
 }
 
-// RunReviewBonuses gives shipments as they're earned, every interval, and
-// prices any review that didn't price itself.
+// RunReviewBonuses gives shipments as they're earned, every interval,
+// prices any review that didn't price itself, and unlocks the hardware bank
+// if the hardware queue's low enough (hardwarebank.go).
 func (a *API) RunReviewBonuses(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -165,6 +166,7 @@ func (a *API) RunReviewBonuses(ctx context.Context, interval time.Duration) {
 		if err := a.GrantReviewBonuses(ctx, time.Now(), nil); err != nil && ctx.Err() == nil {
 			log.Printf("giving review bonuses: %v", err)
 		}
+		a.UnlockHardwareBanks(ctx)
 		select {
 		case <-ctx.Done():
 			return

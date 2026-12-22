@@ -741,6 +741,8 @@ func (a *API) reviewSubmission(w http.ResponseWriter, r *http.Request) {
 		respondProblem(w, r, err)
 		return
 	}
+	// The ship that takes the hardware queue under the bank's line unlocks it.
+	a.UnlockHardwareBanks(r.Context())
 	boxes := []boxJSON{}
 	for _, b := range out.Boxes {
 		boxes = append(boxes, toBoxJSON(b, nil))

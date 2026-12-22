@@ -17,6 +17,7 @@
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
+	import HardwareBank from '#lib/review/HardwareBank.svelte';
 	import { track } from '#lib/usage.js';
 	import { queueFilters, saveQueueFilters, filtersFor, nextFilters, filtering } from '#lib/review/filters.svelte.js';
 
@@ -205,6 +206,7 @@
 	{#key stage}<PastReviews mode={stage} />{/key}
 {:else}
 <div class="stack">
+	{#if hardware && canDecide}<HardwareBank />{/if}
 	{#if !canDecide}
 		<p class="callout info small">You can look, but you can't decide ships in the {STAGES[stage].label.toLowerCase()} queue. An admin can give you that on the Admin page.</p>
 	{/if}
