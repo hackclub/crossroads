@@ -911,6 +911,16 @@ type HcbSetting struct {
 	UpdatedAt         time.Time
 }
 
+type LapseConnection struct {
+	UserID      int64
+	LapseUserID string
+	LapseHandle string
+	AccessToken []byte
+	ExpiresAt   *time.Time
+	ConnectedAt time.Time
+	SyncedAt    *time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -1016,6 +1026,7 @@ type ProjectTimelapse struct {
 	ProjectID int64
 	UserID    int64
 	CreatedAt time.Time
+	Source    string
 }
 
 type ReviewBonus struct {

@@ -40,7 +40,11 @@
 	{/if}
 	<p class="small muted">
 		Lapse sends a timelapse's time to Hackatime when it's published onto a Hackatime project, so it's already in the hours: watch to see the work was real, not to add time.
-		Lapse only lists public timelapses on Hackatime projects; unlisted ones show here when the maker links them.
+		{#if lapse?.lists_unlisted}
+			Public and unlisted timelapses on the ship's Hackatime projects show here, and any the maker linked.
+		{:else}
+			Lapse only lists public timelapses on Hackatime projects; unlisted ones show here when the maker links them.
+		{/if}
 	</p>
 
 	{#if !lapse}

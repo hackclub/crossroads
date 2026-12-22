@@ -4,6 +4,7 @@
 	import { api } from '#lib/api.js';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import AssistantSettings from '#lib/AssistantSettings.svelte';
+	import LapseSettings from '#lib/LapseSettings.svelte';
 
 	let saving = $state('');
 	let error = $state('');
@@ -52,6 +53,7 @@
 			needs a picture you've put up yourself, not Slack's default.
 		</p>
 	</div>
+	<LapseSettings />
 	{#if session.me.assistants}<AssistantSettings />{/if}
 </div>
 

@@ -173,6 +173,13 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		return report, err
 	}
 	ask("lapse", func() {
+		// A maker who connected Lapse may have published more since: link
+		// them first (lapseconnect.go).
+		if a.syncLapseQuietly(ctx, user.ID) {
+			if again, err := a.Queries.ListProjectTimelapses(ctx, project.ID); err == nil {
+				linkedTimelapses = again
+			}
+		}
 		report.Lapse = a.lapseEvidence(ctx, user, s.HackatimeProjects, linkedTimelapses, func() string {
 			<-statsDone
 			if statsErr != nil {

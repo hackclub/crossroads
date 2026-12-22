@@ -24,8 +24,9 @@ import (
 // sends that time to Hackatime when they publish the timelapse onto a
 // Hackatime project. Hardware has no editor plugin, so it's how hardware
 // time gets into Hackatime with something to show for it. Reviewers watch
-// the timelapses on the ship's Hackatime projects (found through Lapse,
-// public ones only) and the ones its maker linked (any, unlisted included).
+// the timelapses on the ship's Hackatime projects (found through Lapse:
+// public ones, and unlisted ones too with a program key) and the ones its
+// maker linked (any, unlisted included).
 // Timelapse time only counts through Hackatime: adding it on top would count
 // it twice.
 
@@ -60,6 +61,9 @@ type lapseReportJSON struct {
 	// Linked timelapses Lapse no longer has (deleted, or taken down).
 	Missing []string `json:"missing,omitempty"`
 	Error   string   `json:"error,omitempty"`
+	// Whether unlisted timelapses on its Hackatime projects were looked for
+	// too (a program key), or only public ones.
+	ListsUnlisted bool `json:"lists_unlisted"`
 }
 
 // lapseEvidence asks Lapse for a project's timelapses: the linked ones, and
@@ -73,6 +77,7 @@ func (a *API) lapseEvidence(ctx context.Context, user db.User, projects []string
 		report.Error = "Lapse isn't set up on this server."
 		return report
 	}
+	report.ListsUnlisted = a.Lapse.ListsUnlisted()
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -200,7 +205,10 @@ func lapseChecks(report *lapseReportJSON, hardware bool) []check {
 			c.Status, c.Summary = "inconclusive", report.Error
 		default:
 			c.Status = "fail"
-			c.Summary = "No timelapses from this ship's time, on its Hackatime projects (public ones) or linked to it. Ask how the time was tracked."
+			c.Summary = "No timelapses from this ship's time, on its Hackatime projects or linked to it. Ask how the time was tracked."
+			if !report.ListsUnlisted {
+				c.Summary = "No timelapses from this ship's time, on its Hackatime projects (public ones) or linked to it. Ask how the time was tracked."
+			}
 		}
 		checks = append(checks, c)
 	}

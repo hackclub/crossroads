@@ -37,10 +37,47 @@ type lapseReport struct {
 		Seconds          int    `json:"seconds"`
 		PlaybackURL      string `json:"playback_url"`
 		Blocker          string `json:"blocker"`
+		Visibility       string `json:"visibility"`
 	} `json:"timelapses"`
-	Seconds int      `json:"seconds"`
-	Missing []string `json:"missing"`
-	Error   string   `json:"error"`
+	Seconds       int      `json:"seconds"`
+	Missing       []string `json:"missing"`
+	Error         string   `json:"error"`
+	ListsUnlisted bool     `json:"lists_unlisted"`
+}
+
+// With a Lapse program key, a Hackatime project's unlisted timelapses show
+// without the maker linking them; without one, only its public ones.
+func TestLapseProgramKeyFindsUnlisted(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	reviewer := e.newReviewer(t)
+	server := httptest.NewServer(devlapse.New().Routes())
+	t.Cleanup(server.Close)
+	user := e.newUser(t, "UKEY")
+	p := e.createProject(t, user, hardwareNamed("clock", "ht-clock"))
+	ship := e.submitHours(t, user, "UKEY", p, "ht-clock", 3*3600)
+
+	for _, key := range []string{"", "pk_lapse_test"} {
+		e.api.Lapse = lapse.New(lapse.Config{BaseURL: server.URL, ProgramKey: key})
+		var d struct {
+			Lapse lapseReport `json:"lapse"`
+		}
+		e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(ship), nil, &d)
+		unlisted := 0
+		for _, tl := range d.Lapse.Timelapses {
+			if tl.Visibility == "UNLISTED" {
+				unlisted++
+			}
+		}
+		want, wantUnlisted := 2, 0
+		if key != "" {
+			want, wantUnlisted = 3, 1
+		}
+		if len(d.Lapse.Timelapses) != want || unlisted != wantUnlisted || d.Lapse.ListsUnlisted != (key != "") {
+			t.Errorf("key %q: %d timelapses, %d unlisted, lists_unlisted %v; want %d, %d, %v",
+				key, len(d.Lapse.Timelapses), unlisted, d.Lapse.ListsUnlisted, want, wantUnlisted, key != "")
+		}
+	}
 }
 
 func TestLinkingTimelapses(t *testing.T) {
