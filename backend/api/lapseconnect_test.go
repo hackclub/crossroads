@@ -170,7 +170,7 @@ func TestConnectLapseOnlyReturnsToThisSite(t *testing.T) {
 	e := newEnv(t)
 	e.withLapseConnect(t)
 	user := e.newUser(t, "URET")
-	for _, to := range []string{"//evil.example", "https://evil.example", "/api/lapse/sync", "/\\evil.example"} {
+	for _, to := range []string{"//evil.example", "https://evil.example", "/api/lapse/sync", "/\\evil.example", "/\t/evil.example"} {
 		if where := e.connectLapse(t, user, to, nil); where.Path != "/settings" {
 			t.Errorf("return %q ended at %s", to, where)
 		}

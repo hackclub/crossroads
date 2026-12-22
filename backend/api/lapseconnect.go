@@ -120,9 +120,12 @@ func (a *API) lapseVerifier(state string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// safeReturn is a path on this site to go back to, or "/settings".
+// safeReturn is a path on this site to go back to, or "/settings". Control
+// characters are refused too: browsers drop tabs and newlines from a URL, so
+// "/\t/evil.example" would become "//evil.example", another site.
 func safeReturn(path string) string {
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.HasPrefix(path, "/\\") || strings.HasPrefix(path, "/api/") {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.HasPrefix(path, "/\\") || strings.HasPrefix(path, "/api/") ||
+		strings.ContainsFunc(path, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return "/settings"
 	}
 	return path
