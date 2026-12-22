@@ -301,6 +301,14 @@
 	const TABS = $derived(ALL_TABS.filter(([key]) => (key !== 'prereview' || d?.prereviews_visible) && (key !== 'lapse' || d?.project?.hardware || d?.lapse?.timelapses?.length)));
 	const AI_COUNTS = { none: 'no AI seen', low: 'a little AI', medium: 'some AI', high: 'mostly AI' };
 	let tab = $state('checks');
+	// On the Lapse tab with timelapses to watch, the project above folds into
+	// one line, so the videos get the room. Opening it lasts until the tab changes.
+	let projectOpen = $state(false);
+	const foldable = $derived(tab === 'lapse' && !!d?.lapse?.timelapses?.length);
+	$effect(() => {
+		tab;
+		projectOpen = false;
+	});
 	// Arrow keys move between tabs, as tablists do.
 	function tabKeys(e) {
 		const keys = TABS.map(([key]) => key);
@@ -517,7 +525,21 @@
 
 		<div class="body">
 			<!-- What a reviewer needs for every ship, always in view. -->
-			<section class="base" aria-label="The project" data-track-view="project">
+			<section class="base" class:folded={foldable && !projectOpen} aria-label="The project" data-track-view="project">
+				{#if foldable}
+					<div class="fold-bar">
+						{#if !projectOpen}
+							<strong class="fold-name">{p.name}</strong>
+							<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
+							{#if reship}<span class="badge">Re-ship</span>{/if}
+							{#if !waiting && !evidenceError}<span class="small muted">{failing.length ? `${failing.length} check${failing.length === 1 ? '' : 's'} to look at` : 'All checks passed'}</span>{/if}
+						{/if}
+						<button class="btn small ghost fold-toggle" aria-expanded={projectOpen} data-track="project-info" onclick={() => (projectOpen = !projectOpen)}>
+							{projectOpen ? 'Hide project info' : 'Project info'}
+							<svg viewBox="0 0 16 16" aria-hidden="true"><path d={projectOpen ? 'M3.5 10L8 5.5l4.5 4.5' : 'M3.5 6L8 10.5 12.5 6'} /></svg>
+						</button>
+					</div>
+				{/if}
 				{#if p.screenshot_url}
 					<a class="shot" href={p.screenshot_url} target="_blank" rel="noreferrer" data-track="screenshot"><img src={p.screenshot_url} alt="Screenshot of {p.name}" /></a>
 				{/if}
@@ -1081,6 +1103,13 @@
 		.base { grid-template-columns: minmax(0, 200px) minmax(0, 1.15fr) minmax(0, 1fr); }
 		.base:not(:has(.shot)) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 	}
+	/* Folded (the Lapse tab): one line, the rest hidden but kept as it is. */
+	.fold-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+	.fold-name { font-size: 24px; line-height: 1.1; overflow-wrap: anywhere; }
+	.fold-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+	.fold-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+	.base.folded { padding-block: 10px; }
+	.base.folded > :not(.fold-bar) { display: none; }
 	.shot { display: block; align-self: start; border-radius: 10px; overflow: hidden; background: var(--deepest); }
 	.shot img { display: block; width: 100%; max-height: 180px; object-fit: contain; }
 	.summary { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

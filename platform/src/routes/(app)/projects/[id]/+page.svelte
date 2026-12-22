@@ -62,6 +62,9 @@
 	// Approved before, so shipping it again is a re-ship, which says what changed.
 	const reship = $derived(!!project?.submissions.some((sub) => sub.status === 'approved'));
 	// Its time was counted again after it shipped (POST .../recount).
+	// Under an hour in minutes, since "0.7h" reads oddly: "40m", "1h". Rounded
+	// down, or up for what's still to go, so the two never add up to the hour.
+	const shortTime = (seconds, up = false) => (seconds < 3600 ? `${(up ? Math.ceil : Math.floor)(seconds / 60)}m` : hours(seconds));
 	const recounted = (sub) => new Date(sub.counted_at).getTime() !== new Date(sub.submitted_at).getTime();
 	const shipLabels = { pending: 'In review', final_check: 'Final check', approved: 'Approved', rejected: 'Not approved' };
 	const messageFrom = { comment: 'Comment', approval: 'Reviewer', final_check: 'Final check', rejection: 'Reviewer' };
@@ -344,6 +347,8 @@
 							<p class="callout warn small">{project.hackatime_error}</p>
 						{:else if !project.unsubmitted_seconds}
 							<p class="callout info small">No new time to ship. Keep building, then ship again.</p>
+						{:else if project.unsubmitted_seconds < (project.min_ship_seconds ?? 0)}
+							<p class="callout info small">A ship needs at least {shortTime(project.min_ship_seconds)} of new time. You've tracked {shortTime(project.unsubmitted_seconds)} so far: {shortTime(project.min_ship_seconds - project.unsubmitted_seconds, true)} to go. Keep building, then ship it.</p>
 						{:else}
 							<p><span class="big">{hours(project.unsubmitted_seconds)}</span> of new time goes to review.</p>
 							{#if waitingExpress}<p class="small">Your Express stamp gives this ship priority review.</p>{/if}

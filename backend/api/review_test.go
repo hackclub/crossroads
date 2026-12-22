@@ -314,10 +314,12 @@ func TestRoundingNeverLosesStamps(t *testing.T) {
 	p := e.createProject(t, user, completeProject("racer"))
 
 	// Three 20-minute approvals at 10 stamps an hour are worth 3.33 each.
+	// (Each ship claims an hour, the least one can; the reviewer approves 20
+	// minutes of it.)
 	var paid []int
-	for _, total := range []int{1200, 2400, 3600} {
+	for _, total := range []int{3600, 7200, 10800} {
 		id := e.submitHours(t, user, "U1", p, "racer", total)
-		_, result := e.decide(t, reviewer, id, map[string]any{"action": "approve"})
+		_, result := e.decide(t, reviewer, id, map[string]any{"action": "approve", "approved_seconds": 1200, "feedback": "Only counted 20 minutes"})
 		paid = append(paid, result.StampsPaid)
 	}
 	if paid[0] != 3 || paid[1] != 3 || paid[2] != 4 || e.stamps(t, user) != 10 {
