@@ -4,6 +4,7 @@
 	import ProjectPostcard from '#lib/ProjectPostcard.svelte';
 	import ShipPostcard from '#lib/ShipPostcard.svelte';
 	import AssistantPrompt from '#lib/AssistantPrompt.svelte';
+	import ProjectTimelapses from '#lib/ProjectTimelapses.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -379,6 +380,7 @@
 					</div>
 				</section>
 			</div>
+			{#if project.hardware}<ProjectTimelapses {project} locked={isPending} />{/if}
 		</div>
 
 		<section class="stack ships">

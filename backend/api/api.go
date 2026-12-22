@@ -21,6 +21,7 @@ import (
 	"github.com/scherepi/crossroads-backend/github"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
+	"github.com/scherepi/crossroads-backend/lapse"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
 	"github.com/scherepi/crossroads-backend/robert"
@@ -33,6 +34,7 @@ type API struct {
 	Pool          *pgxpool.Pool
 	Queries       *db.Queries
 	Hackatime     *hackatime.Client
+	Lapse         *lapse.Client  // timelapses (lapse.go); nil says Lapse isn't set up
 	HCA           *hca.Client    // for checking verification before purchases
 	StampsPerHour int            // paid for each approved hour
 	Uploads       *uploads.Store // project screenshots; nil turns uploading off
@@ -157,6 +159,9 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Delete("/", a.deleteProject)
 			r.Post("/submissions", a.submit)
 			r.Post("/submissions/{submissionID}/recount", a.recount)
+			r.Get("/timelapses", a.listProjectTimelapses)
+			r.Post("/timelapses", a.linkTimelapse)
+			r.Delete("/timelapses/{lapseID}", a.unlinkTimelapse)
 		})
 	})
 	// Profiles: anyone's projects, as other people see them (people.go),
