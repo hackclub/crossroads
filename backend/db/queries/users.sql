@@ -65,7 +65,7 @@ update users set emporium_access_at = $2, emporium_note = $3, emporium_granted_b
 returning *;
 
 -- name: SetUserPermissions :one
-update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4 where id = $1
+update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4, can_hardware_fraud_review = $5 where id = $1
 returning *;
 
 -- name: GetUserByEmail :one

@@ -537,6 +537,8 @@ func checkShip(p projectJSON) shipCheck {
 		return shipCheck{Reason: p.HackatimeError}
 	case p.UnsubmittedSeconds != nil && *p.UnsubmittedSeconds == 0:
 		return shipCheck{Reason: "There's no new Hackatime time on it since it was last shipped."}
+	case p.UnsubmittedSeconds != nil && p.MinShipSeconds != nil && *p.UnsubmittedSeconds < *p.MinShipSeconds:
+		return shipCheck{Reason: fmt.Sprintf("A ship needs at least %s of new time, and it has %s. Keep building first.", shortHours(*p.MinShipSeconds), shortHours(*p.UnsubmittedSeconds))}
 	}
 	return shipCheck{Ready: true}
 }

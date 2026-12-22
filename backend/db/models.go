@@ -911,6 +911,16 @@ type HcbSetting struct {
 	UpdatedAt         time.Time
 }
 
+type LapseConnection struct {
+	UserID      int64
+	LapseUserID string
+	LapseHandle string
+	AccessToken []byte
+	ExpiresAt   *time.Time
+	ConnectedAt time.Time
+	SyncedAt    *time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -1016,6 +1026,7 @@ type ProjectTimelapse struct {
 	ProjectID int64
 	UserID    int64
 	CreatedAt time.Time
+	Source    string
 }
 
 type ReviewBonus struct {
@@ -1329,33 +1340,34 @@ type UsageEvent struct {
 }
 
 type User struct {
-	ID                 int64
-	HcaID              string
-	SlackID            *string
-	Email              string
-	Name               string
-	VerificationStatus string
-	YswsEligible       bool
-	Role               UserRole
-	Stamps             int32
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	FirstName          string
-	LastName           string
-	Birthday           *time.Time
-	PhoneNumber        *string
-	Address            []byte
-	CanReview          bool
-	CanFraudReview     bool
-	CanHqReview        bool
-	ReviewerNote       *string
-	EmporiumAccessAt   *time.Time
-	EmporiumNote       *string
-	EmporiumGrantedBy  *int64
-	NameCustomized     bool
-	DmsEnabled         bool
-	OnLandingPage      *bool
-	ProfileHtml        string
-	Corkboard          []byte
-	ProfilePublicAt    *time.Time
+	ID                     int64
+	HcaID                  string
+	SlackID                *string
+	Email                  string
+	Name                   string
+	VerificationStatus     string
+	YswsEligible           bool
+	Role                   UserRole
+	Stamps                 int32
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	FirstName              string
+	LastName               string
+	Birthday               *time.Time
+	PhoneNumber            *string
+	Address                []byte
+	CanReview              bool
+	CanFraudReview         bool
+	CanHqReview            bool
+	ReviewerNote           *string
+	EmporiumAccessAt       *time.Time
+	EmporiumNote           *string
+	EmporiumGrantedBy      *int64
+	NameCustomized         bool
+	DmsEnabled             bool
+	OnLandingPage          *bool
+	ProfileHtml            string
+	Corkboard              []byte
+	ProfilePublicAt        *time.Time
+	CanHardwareFraudReview bool
 }

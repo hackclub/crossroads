@@ -27,7 +27,7 @@ import (
 // the maker sees, saying what it was before. Not a review: it isn't paid.
 func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
-	if p := permissionsOf(reviewer); !p.Review && !p.FraudReview && !p.HQReview {
+	if p := permissionsOf(reviewer); !p.any() {
 		respond.Error(w, http.StatusForbidden, "Only reviewers can change a project's details.")
 		return
 	}

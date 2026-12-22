@@ -86,6 +86,7 @@ interface Project {
   hackatime_seconds?: number;   // its Hackatime time since the event started, right now
   unsubmitted_seconds?: number; // how much a submission right now would claim (with a ship in review, the time since it; 0 if hard-rejected)
   owner_unsubmitted_seconds?: number; // the most they have unsubmitted across all their projects together
+  min_ship_seconds?: number; // the least new time shipping now needs: 3600, or 0 right after a soft reject
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
   submissions: Submission[];    // newest first
 }
@@ -477,6 +478,7 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 | 409 | It's already waiting for review |
 | 409 | Their Hackatime links changed mid-request; try again |
 | 422 | No new time since its last approval, or its new time was already claimed by another of their projects (the two cases have different messages) |
+| 422 | Less than an hour of new time (`min_ship_seconds` on `GET /projects/{id}`). Shipping again after a soft reject has no minimum |
 | 404 | The special stamp isn't theirs |
 | 409 | The special stamp has already been used |
 | 422 | The special stamp has no effect (it's only a collectible) |

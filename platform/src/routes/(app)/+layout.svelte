@@ -8,6 +8,7 @@
 	import DevPanel from '#lib/DevPanel.svelte';
 	import LandingPagePrompt from '#lib/LandingPagePrompt.svelte';
 	import PublicProfilesPrompt from '#lib/PublicProfilesPrompt.svelte';
+	import LapseConnectPrompt from '#lib/LapseConnectPrompt.svelte';
 	import RailTrain from '#lib/RailTrain.svelte';
 	import EventPoll from '#lib/EventPoll.svelte';
 	import { rail, STATIONS } from '#lib/rail.svelte.js';
@@ -61,6 +62,7 @@
 			</main>
 			<PublicProfilesPrompt />
 			<LandingPagePrompt />
+			<LapseConnectPrompt />
 			<DevPanel onchange={refresh} />
 		{/if}
 	{/if}

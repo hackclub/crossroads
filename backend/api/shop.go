@@ -974,6 +974,13 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
+	// Physical and digital items are sold exactly the same way, so one can
+	// become the other. Nothing else changes kind: its orders and rules
+	// depend on it.
+	if item.Kind != before.Kind && !(shipped(before.Kind) && shipped(item.Kind)) {
+		respond.Error(w, http.StatusUnprocessableEntity, "Only physical and digital items can switch kinds.")
+		return
+	}
 	if problem, err := stampProblem(r.Context(), q, item); err != nil {
 		respond.ServerError(w, r, err)
 		return

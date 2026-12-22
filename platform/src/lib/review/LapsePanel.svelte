@@ -10,6 +10,8 @@
 	const lapseChecks = $derived((checks ?? []).filter((c) => c.id.startsWith('lapse_')));
 	const current = $derived((lapse?.timelapses ?? []).filter((t) => !t.earlier));
 	const earlier = $derived((lapse?.timelapses ?? []).filter((t) => t.earlier));
+	// What fullscreen can move between, in the order they're listed.
+	const all = $derived([...current, ...earlier]);
 	const coverage = $derived(submission.new_seconds > 0 ? Math.min(1, (lapse?.seconds ?? 0) / submission.new_seconds) : 0);
 	let open = $state(null);
 	$effect(() => {
@@ -38,7 +40,11 @@
 	{/if}
 	<p class="small muted">
 		Lapse sends a timelapse's time to Hackatime when it's published onto a Hackatime project, so it's already in the hours: watch to see the work was real, not to add time.
-		Lapse only lists public timelapses on Hackatime projects; unlisted ones show here when the maker links them.
+		{#if lapse?.lists_unlisted}
+			Public and unlisted timelapses on the ship's Hackatime projects show here, and any the maker linked.
+		{:else}
+			Lapse only lists public timelapses on Hackatime projects; unlisted ones show here when the maker links them.
+		{/if}
 	</p>
 
 	{#if !lapse}
@@ -72,7 +78,7 @@
 							</button>
 							{#if open === t.id}
 								<div class="body">
-									<LapsePlayer timelapse={t} tracked />
+									<LapsePlayer timelapse={t} tracked list={all} onpick={(id) => (open = id)} />
 									<a class="small" href={t.url} target="_blank" rel="noreferrer" data-track="lapse.open">Open on Lapse</a>
 								</div>
 							{/if}

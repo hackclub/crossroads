@@ -620,9 +620,10 @@ type adminUserJSON struct {
 	YSWSEligible       bool        `json:"ysws_eligible"`
 	// Which review stages a reviewer can decide. Admins can decide all of
 	// them whatever these say.
-	CanReview      bool `json:"can_review"`
-	CanFraudReview bool `json:"can_fraud_review"`
-	CanHQReview    bool `json:"can_hq_review"`
+	CanReview              bool `json:"can_review"`
+	CanFraudReview         bool `json:"can_fraud_review"`
+	CanHQReview            bool `json:"can_hq_review"`
+	CanHardwareFraudReview bool `json:"can_hardware_fraud_review"`
 	// Whether an admin let them into the Smugglers' Emporium, when and why.
 	// Reviewers and admins are in anyway (in_emporium).
 	EmporiumAccessAt *time.Time `json:"emporium_access_at"`
@@ -632,20 +633,21 @@ type adminUserJSON struct {
 
 func toAdminUserJSON(u db.User) adminUserJSON {
 	return adminUserJSON{
-		ID:                 u.ID,
-		Name:               u.Name,
-		Email:              u.Email,
-		SlackID:            u.SlackID,
-		Role:               u.Role,
-		Stamps:             u.Stamps,
-		VerificationStatus: u.VerificationStatus,
-		YSWSEligible:       u.YswsEligible,
-		CanReview:          u.CanReview,
-		CanFraudReview:     u.CanFraudReview,
-		CanHQReview:        u.CanHqReview,
-		EmporiumAccessAt:   u.EmporiumAccessAt,
-		EmporiumNote:       u.EmporiumNote,
-		InEmporium:         u.InEmporium(),
+		ID:                     u.ID,
+		Name:                   u.Name,
+		Email:                  u.Email,
+		SlackID:                u.SlackID,
+		Role:                   u.Role,
+		Stamps:                 u.Stamps,
+		VerificationStatus:     u.VerificationStatus,
+		YSWSEligible:           u.YswsEligible,
+		CanReview:              u.CanReview,
+		CanFraudReview:         u.CanFraudReview,
+		CanHQReview:            u.CanHqReview,
+		CanHardwareFraudReview: u.CanHardwareFraudReview,
+		EmporiumAccessAt:       u.EmporiumAccessAt,
+		EmporiumNote:           u.EmporiumNote,
+		InEmporium:             u.InEmporium(),
 	}
 }
 
@@ -681,12 +683,13 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Role           *db.UserRole `json:"role"`
-		CanReview      *bool        `json:"can_review"`
-		CanFraudReview *bool        `json:"can_fraud_review"`
-		CanHQReview    *bool        `json:"can_hq_review"`
-		EmporiumAccess *bool        `json:"emporium_access"`
-		EmporiumNote   *string      `json:"emporium_note"` // why: the project that earned it
+		Role                   *db.UserRole `json:"role"`
+		CanReview              *bool        `json:"can_review"`
+		CanFraudReview         *bool        `json:"can_fraud_review"`
+		CanHQReview            *bool        `json:"can_hq_review"`
+		CanHardwareFraudReview *bool        `json:"can_hardware_fraud_review"`
+		EmporiumAccess         *bool        `json:"emporium_access"`
+		EmporiumNote           *string      `json:"emporium_note"` // why: the project that earned it
 	}
 	if !decode(w, r, &body) {
 		return
@@ -720,14 +723,15 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Role != nil {
-		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil)
+		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil && body.CanHardwareFraudReview == nil)
 	}
-	for field, value := range map[*bool]*bool{&user.CanReview: body.CanReview, &user.CanFraudReview: body.CanFraudReview, &user.CanHqReview: body.CanHQReview} {
+	for field, value := range map[*bool]*bool{&user.CanReview: body.CanReview, &user.CanFraudReview: body.CanFraudReview, &user.CanHqReview: body.CanHQReview,
+		&user.CanHardwareFraudReview: body.CanHardwareFraudReview} {
 		if value != nil {
 			*field = *value
 		}
 	}
-	if user.Role == db.UserRoleParticipant && (user.CanReview || user.CanFraudReview || user.CanHqReview) {
+	if user.Role == db.UserRoleParticipant && (user.CanReview || user.CanFraudReview || user.CanHqReview || user.CanHardwareFraudReview) {
 		respond.Error(w, http.StatusUnprocessableEntity, "Make them a reviewer before giving them review stages.")
 		return
 	}
@@ -744,6 +748,7 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 		ID: userID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
+		CanHardwareFraudReview: user.CanHardwareFraudReview,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -880,8 +885,8 @@ func withRole(user db.User, role db.UserRole, defaultStages bool) db.User {
 	}
 	switch {
 	case role == db.UserRoleParticipant:
-		user.CanReview, user.CanFraudReview, user.CanHqReview = false, false, false
-	case role == db.UserRoleReviewer && defaultStages && !user.CanReview && !user.CanFraudReview && !user.CanHqReview:
+		user.CanReview, user.CanFraudReview, user.CanHqReview, user.CanHardwareFraudReview = false, false, false, false
+	case role == db.UserRoleReviewer && defaultStages && !user.CanReview && !user.CanFraudReview && !user.CanHqReview && !user.CanHardwareFraudReview:
 		user.CanReview = true
 	}
 	user.Role = role
@@ -949,6 +954,7 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 			ID: user.ID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
+			CanHardwareFraudReview: user.CanHardwareFraudReview,
 		})
 		if err != nil {
 			respond.ServerError(w, r, err)

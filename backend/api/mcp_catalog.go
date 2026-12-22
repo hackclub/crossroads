@@ -116,6 +116,11 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/admin/hcb/connect":                     {why: browserOnly + ": connecting HCB is a sign-in on HCB's site"},
 	"GET /api/admin/hcb/callback":                    {why: browserOnly + ": where HCB sends the browser back"},
 	"DELETE /api/admin/hcb/connection":               {why: browserOnly + ": connecting and disconnecting HCB stays with a person on the site"},
+	"GET /api/lapse":                                 {why: uiBookkeeping + ": the Lapse prompt and Settings read it"},
+	"GET /api/lapse/connect":                         {why: browserOnly + ": connecting Lapse is a sign-in on Lapse's site"},
+	"GET /api/lapse/callback":                        {why: browserOnly + ": where Lapse sends the browser back"},
+	"POST /api/lapse/sync":                           {why: browserOnly + ": Settings' check for new timelapses; shipping syncs by itself"},
+	"DELETE /api/lapse/connection":                   {why: browserOnly + ": connecting and disconnecting Lapse stays with the person on the site"},
 
 	// Projects, past what mcp.go's tools do.
 	"DELETE /api/projects/{projectID}": {why: "deleting a project stays on the site: a token made for editing projects shouldn't be able to"},
@@ -185,7 +190,7 @@ var mcpCatalog = map[string]mcpEntry{
 
 	// Reviewing: reading.
 	"GET /api/review/queue": {tool: "review_list_queue", scope: auth.ScopeReviewRead, desc: "The ships waiting in one review queue, priority first then oldest, and how many are in each queue.",
-		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hq"}, "description": "Which queue; leave out for review."}}},
+		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hardware_fraud", "hq"}, "description": "Which queue; leave out for review."}}},
 	"GET /api/review/stats":          {tool: "review_get_stats", scope: auth.ScopeReviewRead, desc: "This week's and the all-time reviewer leaderboards, and how the queue is doing."},
 	"GET /api/review/bonuses":        {tool: "review_get_bonuses", scope: auth.ScopeReviewRead, desc: "The reviewer's own reviews today and this week toward bonuses, and who's in the lead."},
 	"GET /api/review/reviewer-stats": {tool: "review_get_reviewer_stats", scope: auth.ScopeReviewRead, desc: "How many reviews each reviewer made in a period, by stage.", fields: dateRange},
@@ -209,7 +214,7 @@ var mcpCatalog = map[string]mcpEntry{
 	// Reviewing: acting. A person decides; the assistant helps.
 	"POST /api/review/next": {tool: "review_claim_next", scope: auth.ScopeReviewWrite,
 		desc:   "Claims the next ship in a queue for the reviewer, for 30 minutes, and says which. Nothing left answers no content.",
-		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hq"}}}},
+		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hardware_fraud", "hq"}}}},
 	"POST /api/review/submissions/{submissionID}": {tool: "review_decide", scope: auth.ScopeReviewWrite, confirm: true, required: []string{"action", "stage"},
 		desc:   "Records the reviewer's decision on a ship they've claimed. The reviewer decides, having tried the project themselves: never decide for them, and never approve hours they haven't checked. stage is the ship's current status, from review_get_ship. A rejection needs feedback, written for the maker.",
 		fields: map[string]map[string]any{"action": {"enum": []string{"approve", "reject", "send_back", "fraud_check"}}}},

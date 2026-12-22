@@ -67,33 +67,54 @@ func inReview(status db.SubmissionStatus) bool {
 const claimLength = 30 * time.Minute
 
 // permissions are which stages someone can decide. Admins can do all of them.
+// The fraud check is two: software ships' (FraudReview) and hardware ships'
+// (HardwareFraudReview), which Hack Club's global fraud team doesn't take.
 type permissions struct {
-	Review      bool `json:"review"`
-	FraudReview bool `json:"fraud_review"`
-	HQReview    bool `json:"hq_review"`
+	Review              bool `json:"review"`
+	FraudReview         bool `json:"fraud_review"`
+	HQReview            bool `json:"hq_review"`
+	HardwareFraudReview bool `json:"hardware_fraud_review"`
 }
 
 func permissionsOf(u *db.User) permissions {
 	if u.Role.IsAdmin() {
-		return permissions{true, true, true}
+		return permissions{true, true, true, true}
 	}
 	if u.Role != db.UserRoleReviewer {
 		return permissions{}
 	}
-	return permissions{u.CanReview, u.CanFraudReview, u.CanHqReview}
+	return permissions{u.CanReview, u.CanFraudReview, u.CanHqReview, u.CanHardwareFraudReview}
 }
 
-// canDecide says whether p covers a ship at status.
-func (p permissions) canDecide(status db.SubmissionStatus) bool {
+// any is whether p covers any stage at all.
+func (p permissions) any() bool {
+	return p.Review || p.FraudReview || p.HQReview || p.HardwareFraudReview
+}
+
+// canDecide says whether p covers a ship at status, of a hardware project
+// or not.
+func (p permissions) canDecide(status db.SubmissionStatus, hardware bool) bool {
 	switch status {
 	case db.SubmissionStatusPending:
 		return p.Review
 	case db.SubmissionStatusFraudCheck:
+		if hardware {
+			return p.HardwareFraudReview
+		}
 		return p.FraudReview
 	case db.SubmissionStatusAwaitingHq:
 		return p.HQReview
 	}
 	return false
+}
+
+// stageLabel is stageLabels' name for a stage, telling the two fraud checks
+// apart.
+func stageLabel(status db.SubmissionStatus, hardware bool) string {
+	if hardware && status == db.SubmissionStatusFraudCheck {
+		return "the hardware fraud check"
+	}
+	return stageLabels[status]
 }
 
 var stageLabels = map[db.SubmissionStatus]string{
@@ -271,8 +292,8 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		return out, problem(http.StatusConflict, "Someone else got to this first: it's at %s now. Reload to see what changed.", stageLabels[s.Status])
 	case d.NewSeconds != nil && *d.NewSeconds != s.NewSeconds:
 		return out, problem(http.StatusConflict, "Its maker added the time they tracked since shipping, so it claims %s now. Reload to see it.", hoursText(int(s.NewSeconds)))
-	case !perms.canDecide(s.Status):
-		return out, problem(http.StatusForbidden, "You can't decide ships at %s.", stageLabels[s.Status])
+	case !perms.canDecide(s.Status, row.Project.Hardware):
+		return out, problem(http.StatusForbidden, "You can't decide ships at %s.", stageLabel(s.Status, row.Project.Hardware))
 	}
 	if err := checkClaim(ctx, q, s, reviewer); err != nil {
 		return out, err
@@ -407,8 +428,9 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		if settings.FraudCheckEverything {
 			s.FraudReasons = append(s.FraudReasons, "everything")
 		}
-		// With Robert on, the Fraud Squad checks every ship (robert.go).
-		if a.Robert != nil {
+		// With Robert on, the Fraud Squad checks every software ship
+		// (robert.go). Hardware ships have their own fraud check, for flags.
+		if a.Robert != nil && !row.Project.Hardware {
 			s.FraudReasons = append(s.FraudReasons, "robert")
 		}
 		switch {
