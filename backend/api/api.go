@@ -89,11 +89,6 @@ type API struct {
 	HCB         HCBClient
 	HCBOrg      string
 	HCBTokenKey []byte
-	// "Connect Lapse" (lapseconnect.go): LapseTokenKey encrypts makers'
-	// Lapse tokens; without it (or an OAuth app on Lapse) connecting is off.
-	// LapseDevHints tells dev mode's fake Lapse who's connecting.
-	LapseTokenKey []byte
-	LapseDevHints bool
 	// Audit records the requests the MCP server's tools make (mcp.go), as
 	// main.go records every other request to /api. Nil records nothing.
 	Audit func(http.Handler) http.Handler
@@ -168,13 +163,6 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Post("/timelapses", a.linkTimelapse)
 			r.Delete("/timelapses/{lapseID}", a.unlinkTimelapse)
 		})
-	})
-	r.Route("/lapse", func(r chi.Router) {
-		r.Get("/", a.lapseStatus)
-		r.Get("/connect", a.lapseConnect)
-		r.Get("/callback", a.lapseCallback)
-		r.Post("/sync", a.lapseSyncNow)
-		r.Delete("/connection", a.lapseDisconnect)
 	})
 	// Profiles: anyone's projects, as other people see them (people.go),
 	// and the list of everyone, for anyone signed in.

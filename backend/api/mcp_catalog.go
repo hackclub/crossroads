@@ -116,11 +116,6 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/admin/hcb/connect":                     {why: browserOnly + ": connecting HCB is a sign-in on HCB's site"},
 	"GET /api/admin/hcb/callback":                    {why: browserOnly + ": where HCB sends the browser back"},
 	"DELETE /api/admin/hcb/connection":               {why: browserOnly + ": connecting and disconnecting HCB stays with a person on the site"},
-	"GET /api/lapse":                                 {why: uiBookkeeping + ": the Lapse prompt and Settings read it"},
-	"GET /api/lapse/connect":                         {why: browserOnly + ": connecting Lapse is a sign-in on Lapse's site"},
-	"GET /api/lapse/callback":                        {why: browserOnly + ": where Lapse sends the browser back"},
-	"POST /api/lapse/sync":                           {why: browserOnly + ": Settings' check for new timelapses; shipping syncs by itself"},
-	"DELETE /api/lapse/connection":                   {why: browserOnly + ": connecting and disconnecting Lapse stays with the person on the site"},
 
 	// Projects, past what mcp.go's tools do.
 	"DELETE /api/projects/{projectID}": {why: "deleting a project stays on the site: a token made for editing projects shouldn't be able to"},

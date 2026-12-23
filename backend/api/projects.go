@@ -889,15 +889,6 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		cad <- nil
 	}
 
-	// Timelapses published on Lapse since it last synced get linked for the
-	// reviewers (lapseconnect.go), alongside everything else.
-	lapseDone := make(chan struct{})
-	go func() {
-		defer close(lapseDone)
-		a.syncLapseQuietly(r.Context(), user.ID)
-	}()
-	defer func() { <-lapseDone }()
-
 	sh, ok := a.lockForShipping(w, r, user, project, links)
 	if !ok {
 		return
@@ -1035,13 +1026,6 @@ func (a *API) recount(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-
-	lapseDone := make(chan struct{})
-	go func() {
-		defer close(lapseDone)
-		a.syncLapseQuietly(r.Context(), user.ID)
-	}()
-	defer func() { <-lapseDone }()
 
 	sh, ok := a.lockForShipping(w, r, user, project, links)
 	if !ok {
