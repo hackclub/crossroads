@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { CATEGORIES, stampHours, homeCountry } from '#lib/format.js';
 	import Station from '#lib/Station.svelte';
@@ -166,6 +167,7 @@
 		try {
 			const body = item.kind === 'grant' ? { quantity: 1 } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
+			event('Shop Order', { store: 'shop', kind: item.kind ?? 'item', item: item.name });
 			message = {
 				tone: 'good',
 				text:

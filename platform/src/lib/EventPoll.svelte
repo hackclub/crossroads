@@ -19,6 +19,7 @@
 	// as it scrolls.
 	import { onMount, untrack } from 'svelte';
 	import { api, get, peek } from './api.js';
+	import { event } from './analytics.js';
 	import { rail } from './rail.svelte.js';
 	import { eventPoll, onRetract } from './eventpoll.svelte.js';
 	import mountainsBack from './assets/poll/mountains-back.svg';
@@ -85,6 +86,7 @@
 		try {
 			if (poll?.mine !== option.id) poll = await api('PUT', '/event-poll/vote', { choice: option.id });
 			voted = true;
+			event('Poll Voted', { choice: option.id });
 			saying = `Voted for ${option.label}. Thanks!`;
 			if (still()) setTimeout(() => (done = true), 700);
 			else if (rideOver) done = true;
