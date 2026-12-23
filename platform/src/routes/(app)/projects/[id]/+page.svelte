@@ -9,6 +9,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { session, refresh, isReviewer } from '#lib/session.svelte.js';
 	import { hours, date, projectStatus, inReview, EFFECTS } from '#lib/format.js';
 
@@ -254,6 +255,7 @@
 		busy = true;
 		try {
 			await api('POST', `/projects/${project.id}/submissions`, { notes_for_reviewers: notes, changes });
+			event('Project Shipped', { hardware: !!project.hardware });
 			notes = changes = '';
 			await load();
 			// After a first ship, LapseConnectPrompt asks them to connect Lapse.

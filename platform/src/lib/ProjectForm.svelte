@@ -6,6 +6,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from './api.js';
+	import { event } from './analytics.js';
 	import { PROJECT_CATEGORIES, hours, inReview } from './format.js';
 	import ImageDrop from './ImageDrop.svelte';
 	import AssistantPrompt from './AssistantPrompt.svelte';
@@ -55,6 +56,7 @@
 		if (!editing) for (const k of ['repo_url', 'demo_url', 'screenshot_url', 'category']) if (!body[k]) delete body[k];
 		try {
 			const saved = editing ? await api('PATCH', `/projects/${project.id}`, body) : await api('POST', '/projects', body);
+			if (!editing) event('Project Created', { kind: hardware ? 'hardware' : body.category || 'none' });
 			goto(`/projects/${saved.id}`);
 		} catch (err) {
 			error = err.message;
