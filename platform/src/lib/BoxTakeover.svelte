@@ -6,6 +6,7 @@
 	// they come back in a new tab; boxes wait on the Boxes page meanwhile, and
 	// stamps in the stamp box.
 	import { api } from './api.js';
+	import { event } from './analytics.js';
 	import { rail } from './rail.svelte.js';
 	import BoxOpening from './BoxOpening.svelte';
 
@@ -55,6 +56,7 @@
 		try {
 			// A given stamp is already theirs: opening it only marks it seen.
 			const got = await api('POST', box ? `/boxes/${box.id}/open` : `/special-stamps/${given.id}/seen`);
+			event(box ? 'Box Opened' : 'Stamp Opened', { from: 'home' });
 			await wait;
 			opened.push(key);
 			stamp = got;

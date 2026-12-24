@@ -5,6 +5,7 @@
 	// here or in the shop: an item's emporium flag says which.
 	import { onMount } from 'svelte';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { stampHours, homeCountry } from '#lib/format.js';
 	import StampIcon from '#lib/StampIcon.svelte';
@@ -110,6 +111,7 @@
 		try {
 			const body = item.kind === 'grant' ? { quantity: n } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
+			event('Shop Order', { store: 'emporium', kind: item.kind ?? 'item', item: item.name });
 			message = {
 				tone: 'good',
 				text:
