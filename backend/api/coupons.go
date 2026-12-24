@@ -86,9 +86,17 @@ func (a *API) stickCoupon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only what's in their shop: the Emporium's items don't exist to anyone
-	// not let in, and what can't be sent to them isn't listed.
+	// not let in, what can't be sent to them isn't listed, and nor is what's
+	// still frozen (frost.go).
 	item, err := q.GetShopItem(r.Context(), body.ShopItemID)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!item.Active || item.Emporium && !user.InEmporium() || !goesTo(item, homeCountry(user.Address)))) {
+	frozen := false
+	if err == nil && item.FrostGrant != nil {
+		var thawed map[string]bool
+		if thawed, err = a.frostThawed(r.Context(), q); err == nil {
+			frozen = !thawed[*item.FrostGrant]
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!item.Active || item.Emporium && !user.InEmporium() || !goesTo(item, homeCountry(user.Address)) || frozen)) {
 		respond.Error(w, http.StatusNotFound, "That item isn't in the shop.")
 		return
 	}

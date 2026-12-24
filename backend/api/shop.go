@@ -75,6 +75,9 @@ type shopItemJSON struct {
 	Featured bool `json:"featured"`
 	// The special stamp type buying it gives, one an order, or null.
 	SpecialStampTypeID *int64 `json:"special_stamp_type_id"`
+	// The frost grant it's locked behind (frost.go), or null: it's only in
+	// the shop once that grant has thawed. Admins see it either way.
+	FrostGrant *string `json:"frost_grant"`
 	// The coupon the signed-in person stuck on it, if they have: price has
 	// it taken off. For a grant, both prices are one piece's. Not filled in
 	// for admins.
@@ -104,6 +107,7 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 		TakesCoupons:       takesCoupons(item),
 		Featured:           item.Featured,
 		SpecialStampTypeID: item.SpecialStampTypeID,
+		FrostGrant:         item.FrostGrant,
 		Position:           item.Position,
 		BatchSize:          item.BatchSize,
 		BatchStep:          item.BatchStep,
@@ -212,6 +216,9 @@ func toOrderJSON(order db.Order, item db.ShopItem) orderJSON {
 // with that off; and 10% off that for anything they stuck a coupon on.
 func (a *API) listShopItems(w http.ResponseWriter, r *http.Request) {
 	items, err := a.Queries.ListShopItems(r.Context())
+	if err == nil {
+		items, err = a.withoutFrozen(r.Context(), a.Queries, items)
+	}
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -227,6 +234,9 @@ func (a *API) listEmporiumItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, err := a.Queries.ListEmporiumItems(r.Context())
+	if err == nil {
+		items, err = a.withoutFrozen(r.Context(), a.Queries, items)
+	}
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -363,8 +373,16 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := q.LockShopItem(r.Context(), id)
-	// The Emporium's items don't exist to anyone not let in.
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!item.Active || item.Emporium && !locked.InEmporium())) {
+	// The Emporium's items don't exist to anyone not let in, nor an item
+	// still frozen (frost.go) to anyone at all.
+	frozen := false
+	if err == nil && item.FrostGrant != nil {
+		var thawed map[string]bool
+		if thawed, err = a.frostThawed(r.Context(), q); err == nil {
+			frozen = !thawed[*item.FrostGrant]
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!item.Active || item.Emporium && !locked.InEmporium() || frozen)) {
 		respond.Error(w, http.StatusNotFound, "That item isn't in the shop.")
 		return
 	}
@@ -681,6 +699,9 @@ type shopItemFields struct {
 	Featured *bool `json:"featured"`
 	// The special stamp type buying it gives, one an order, or null for none.
 	SpecialStampTypeID optional[int64] `json:"special_stamp_type_id"`
+	// The frost grant it's locked behind until that grant thaws (one of
+	// FrostGrants), or null for none.
+	FrostGrant optional[string] `json:"frost_grant"`
 	// Its own discount (sale.go): a percent from 1 to 99, or null for none,
 	// and when it ends by itself, or null for until it's taken off. Taking
 	// the percent off takes the end with it.
@@ -729,6 +750,9 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	}
 	if f.SpecialStampTypeID.Set {
 		item.SpecialStampTypeID = f.SpecialStampTypeID.Value
+	}
+	if f.FrostGrant.Set {
+		item.FrostGrant = f.FrostGrant.Value
 	}
 	if f.Position != nil {
 		item.Position = *f.Position
@@ -787,6 +811,8 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return "Grants are sold in pieces, so they can't have max_per_user. Use stock, in pieces, to cap the budget."
 	case item.Emporium && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
 		return "Rail passes and price locks belong in the shop, not the Emporium."
+	case item.FrostGrant != nil && !slices.Contains(FrostGrants, *item.FrostGrant):
+		return fmt.Sprintf("frost_grant has to be one of %v, or null.", FrostGrants)
 	case item.Category != nil && !slices.Contains(itemCategories, *item.Category):
 		return fmt.Sprintf("category has to be one of %v, or null.", itemCategories)
 	case item.Category != nil && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
@@ -915,7 +941,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
-		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID, FrostGrant: item.FrostGrant,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -995,7 +1021,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
-		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID, FrostGrant: item.FrostGrant,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

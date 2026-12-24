@@ -131,6 +131,7 @@ var mcpCatalog = map[string]mcpEntry{
 
 	// The participant's account: reading.
 	"GET /api/community":         {tool: "get_community_goal", scope: auth.ScopeAccountRead, desc: "The community goal: hours everyone has shipped so far, toward the target."},
+	"GET /api/frost":             {tool: "get_frost_goal", scope: auth.ScopeAccountRead, desc: "The frost event: when it came, when it ends, the hours everyone has shipped since, how far each grant's ice has melted, and the participant's embers (earned by the hours they ship, laid on grants to melt them)."},
 	"GET /api/featured-projects": {tool: "list_featured_projects", scope: auth.ScopeAccountRead, desc: "The featured projects on the home page's train, in order."},
 	"GET /api/people":            {tool: "list_people", scope: auth.ScopeAccountRead, desc: "People with a public profile, most approved hours first.", fields: map[string]map[string]any{"q": {"description": "Part of a name to search for."}, "sort": {"description": "How to sort; leave out for most approved hours first."}}},
 	"GET /api/people/projects":   {tool: "list_public_projects", scope: auth.ScopeAccountRead, desc: "Everyone's public projects, most approved hours first.", fields: map[string]map[string]any{"q": {"description": "Part of a project name to search for."}, "sort": {"description": "How to sort; leave out for most approved hours first."}}},
@@ -152,6 +153,8 @@ var mcpCatalog = map[string]mcpEntry{
 		desc: "Replaces where the participant's special stamps are pinned on their profile's corkboard, drawn in order (last on top). Only their own stamps, each once."},
 	"POST /api/me/profile-public": {tool: "make_profile_public", scope: auth.ScopeAccountWrite, confirm: true,
 		desc: "Makes the participant's profile and projects public to everyone signed in. It can't be undone."},
+	"POST /api/frost/embers": {tool: "lay_frost_embers", scope: auth.ScopeAccountWrite, confirm: true, required: []string{"grant", "embers"},
+		desc: "Lays some of the participant's frost embers on a grant to melt its ice (as many as they have and it still needs). Laid embers are spent for good. Use a grant id from get_frost_goal."},
 	"POST /api/people/{userID}/report": {tool: "report_profile", scope: auth.ScopeAccountWrite, confirm: true, required: []string{"reason"},
 		desc: "Reports someone's profile to the organizers, with the reason."},
 	"PUT /api/people/{userID}/star": {tool: "star_profile", scope: auth.ScopeAccountWrite,

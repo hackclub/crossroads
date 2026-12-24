@@ -31,6 +31,8 @@
 	import boxcar from './assets/featured/boxcar.webp';
 	import wheelPic from './assets/featured/wheel.webp';
 	import coupler from './assets/featured/coupler.webp';
+	import bridgeBack from './assets/featured/bridge-back.webp';
+	import bridgeFront from './assets/featured/bridge-front.webp';
 
 	const S = 0.92; // the train's size, as a share of the Figma's
 	const CAR = 870.79 * S; // a car's width (Figma "Group 25", 870.79 × 296)
@@ -201,6 +203,12 @@
 			<div class="gravel front-2"></div>
 			<div class="gravel front-3"></div>
 		</div>
+		<!-- The viaduct the train runs over, from "Home (ice)" (Group 84):
+		     two rows of stone arches, the front one a little lower. -->
+		<div class="stage" aria-hidden="true">
+			<img class="bridge back-arches" src={bridgeBack} alt="" />
+			<img class="bridge front-arches" src={bridgeFront} alt="" />
+		</div>
 
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
@@ -277,7 +285,7 @@
 	   the Figma. */
 	.featured {
 		position: relative;
-		height: 812px;
+		height: 925px; /* to the foot of the Figma frame (y 1809), through the viaduct */
 		margin-inline: calc(50% - 50vw);
 		margin-top: -167px;
 		margin-bottom: -96px; /* its gravel runs to the bottom of the page */
@@ -330,6 +338,13 @@
 		top: 592px;
 		background: linear-gradient(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.6)), var(--gravel) 133px -53px / 512px 512px;
 	}
+	/* The viaduct, its two "Subtract" layers exported as pictures, the
+	   arches cut through so the backdrop shows. Placed by the frame's x and
+	   y like the rest; its height follows its width so the arches keep
+	   their shape on wide windows. */
+	.bridge { position: absolute; max-width: none; height: auto; }
+	.back-arches { left: calc(-151 / 1728 * 100%); top: 596px; width: calc(1965.212 / 1728 * 100%); }
+	.front-arches { left: calc(-71 / 1728 * 100%); top: 615.25px; width: calc(1850.783 / 1728 * 100%); }
 	/* The track, seen from the side: the Figma's "Rail/Track" squeezed to 43px,
 	   the same tie and rail textures as the track in app.css. */
 	.track-run {
@@ -394,6 +409,13 @@
 		height: calc(19.321px * var(--s));
 		max-width: none;
 	}
+
+	/* Under the frost the train carries its own (FrostFilter.svelte), above
+	   the page's (z-index 16). Piece by piece, not the whole strip: each
+	   wheel's frost turns with it, and a turning wheel doesn't make a whole
+	   car's filter run again every frame. */
+	:global(.frosted) .strip { z-index: 17; }
+	:global(.frosted) :is(.boxcar, .wheel, .seat, .coupler img) { filter: url(#ice-wide); }
 
 	/* ---- A project on a car ---- */
 	.seat { position: absolute; top: 26px; width: 208px; height: 187px; color: #fff; text-align: center; }

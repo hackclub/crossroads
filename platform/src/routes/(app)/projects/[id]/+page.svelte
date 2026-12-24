@@ -10,6 +10,7 @@
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
+	import { frost, refreshFrost } from '#lib/frost.svelte.js';
 	import { session, refresh, isReviewer } from '#lib/session.svelte.js';
 	import { hours, date, projectStatus, inReview, EFFECTS } from '#lib/format.js';
 
@@ -257,6 +258,7 @@
 			await api('POST', `/projects/${project.id}/submissions`, { notes_for_reviewers: notes, changes });
 			event('Project Shipped', { hardware: !!project.hardware });
 			notes = changes = '';
+			if (frost.here) refreshFrost(); // the embers the ship earns
 			await load();
 		} catch (e) {
 			actionError = e.message;
@@ -273,6 +275,7 @@
 		busy = true;
 		try {
 			await api('POST', `/projects/${project.id}/submissions/${latest.id}/recount`);
+			if (frost.here) refreshFrost(); // the embers the hours added earn
 			await load();
 		} catch (e) {
 			actionError = e.message;

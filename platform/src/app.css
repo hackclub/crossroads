@@ -545,3 +545,95 @@ summary { padding: 12px 0; cursor: pointer; font-size: 28px; }
 	.panel > .panel-head, .panel > .panel-body, .project-row { padding-inline: 18px; }
 	.field > span, .field input, .field select, .field textarea { padding-inline: 16px; }
 }
+
+/* ---------- The frost (December's community event) ----------
+   Once it has come (lib/frost.svelte.js) every page but the review
+   workspace ices over, as the Figma's "Home (ice)": a frost texture set
+   to Difference over everything, so the site's dark surfaces turn pale
+   blue and its white text dark. Under it, the Figma's own backdrop
+   ("Group 82": photos under a white Exclusion layer, baked to one
+   picture) takes the viaduct photo's place; it starts out inverted and the
+   frost flips it back, dark and with more contrast. On the visit it first
+   comes, all of it fades in (.arriving) over 6s. */
+
+/* Its own stacking context, so the backdrop can sit under the page as a
+   layer of its own and fade in over the viaduct. */
+.app-shell.frosted { position: relative; isolation: isolate; }
+.app-shell.frosted::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	/* The picture fades at its foot into this, which the frost turns
+	   a dark navy, so long pages carry on dark as they do without it. */
+	background: rgb(182 184 191) url('./lib/assets/ice/backdrop.webp') top center / max(100%, 1100px) auto no-repeat;
+}
+/* Words straight on the photo would come out dark on dark; lib/frostText.js
+   finds them and turns their colours round. */
+
+/* The light-leak texture under the cars, rows and postcards turns to
+   blotches under the frost, right behind the words, and the frost brings
+   its own texture: so it's its own average colour instead, and surfaces keep
+   their tint. Dialogs open above the frost and keep the picture. The
+   surfaces built on it are set again here, since they took --leak where
+   they were set. */
+.app-shell.frosted {
+	--leak: linear-gradient(rgb(178 140 116), rgb(178 140 116));
+	--car-bg: linear-gradient(rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.8)), var(--leak);
+	--row-bg: linear-gradient(rgb(55 55 55 / 0.9), rgb(55 55 55 / 0.9)), var(--leak);
+	--row-hover-bg: linear-gradient(rgb(72 72 72 / 0.9), rgb(72 72 72 / 0.9)), var(--leak);
+}
+.app-shell.frosted dialog {
+	--leak: url('./lib/assets/rail/leak.webp') center / cover;
+	--car-bg: linear-gradient(rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.8)), var(--leak);
+	--row-bg: linear-gradient(rgb(55 55 55 / 0.9), rgb(55 55 55 / 0.9)), var(--leak);
+	--row-hover-bg: linear-gradient(rgb(72 72 72 / 0.9), rgb(72 72 72 / 0.9)), var(--leak);
+}
+/* A ghost button's 35% black comes out a middling grey under the frost, too
+   pale for light words and too dark for dark ones. As dark as a car, it
+   comes out pale like the panels, with dark words. */
+.frosted .btn.ghost { background: rgb(0 0 0 / 0.78); }
+/* Over the whole page, not just the window, and scrolling with it. It has
+   to stay outside anything with a transform, opacity or filter, or it
+   would only blend with what's in there. Dialogs open in the top layer,
+   above it, and keep their colours; so does the dev panel (z-index 20). */
+.frost {
+	position: absolute;
+	inset: 0;
+	z-index: 16;
+	pointer-events: none;
+	background: url('./lib/assets/ice/frost.webp') top left / 803px 1205px;
+	mix-blend-mode: difference;
+}
+.arriving::before, .arriving .frost { animation: frost-in var(--frost-fade, 6s) cubic-bezier(0.45, 0, 0.55, 1) both; }
+@keyframes frost-in { from { opacity: 0; } }
+/* Changing back to the usual theme: the same fade, the other way. */
+.leaving::before, .leaving .frost { animation: frost-out var(--frost-fade, 6s) cubic-bezier(0.45, 0, 0.55, 1) both; }
+@keyframes frost-out { to { opacity: 0; } }
+
+/* What people made and uploaded keeps its colours: screenshots, avatars,
+   stamps, shop photos, timelapses and profile boxes are turned negative
+   under the frost, which turns them back (a little darker, as if seen
+   through ice). The site's own pictures (Vite's assets, or inlined) are
+   part of the scenery and frost over with it. */
+.frosted :is(img, video, iframe):not([src*='/_app/immutable/'], [src^='/src/'], [src*='/@fs/'], [src^='data:']),
+.frosted .stamp-icon {
+	filter: invert(1);
+}
+.arriving :is(img, video, iframe):not([src*='/_app/immutable/'], [src^='/src/'], [src*='/@fs/'], [src^='data:']),
+.arriving .stamp-icon {
+	animation: thaw-in var(--frost-fade, 6s) cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes thaw-in { from { filter: invert(0); } }
+.leaving :is(img, video, iframe):not([src*='/_app/immutable/'], [src^='/src/'], [src*='/@fs/'], [src^='data:']),
+.leaving .stamp-icon {
+	animation: thaw-out var(--frost-fade, 6s) cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes thaw-out { to { filter: invert(0); } }
+
+/* frost.svelte.js doesn't let it arrive slowly for anyone who'd rather
+   things didn't move; this is in case it's switched on mid-arrival. */
+@media (prefers-reduced-motion: reduce) {
+	.arriving::before, .arriving .frost, .arriving img, .arriving video, .arriving iframe, .arriving .stamp-icon,
+	.leaving::before, .leaving .frost, .leaving img, .leaving video, .leaving iframe, .leaving .stamp-icon { animation: none; }
+}

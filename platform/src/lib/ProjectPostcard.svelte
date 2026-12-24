@@ -193,4 +193,10 @@
 		.name { padding-right: 100px; }
 		.status-mark { top: 14px; width: 92px; height: 92px; font-size: 14px; }
 	}
+
+	/* Under the frost: a paper darker than the frost anywhere, so it
+	   comes out an even slate blue instead of flipping to brown where the frost
+	   is darker (the frost takes each colour from its own), and light enough
+	   that the frost's crystals stay quiet behind the words. */
+	:global(.frosted) .project-card { --ink-soft: #423a35; background: linear-gradient(rgb(160 160 152 / 0.94), rgb(160 160 152 / 0.94)), var(--leak); }
 </style>

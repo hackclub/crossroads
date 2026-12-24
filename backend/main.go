@@ -54,6 +54,18 @@ var communityGoal = api.CommunityGoal{
 	Ends:    time.Date(2026, time.November, 18, 23, 59, 0, 0, time.FixedZone("EST", -5*3600)),
 }
 
+// The frost (api/frost.go): the site ices over at Starts, and four grants are
+// sealed in ice. Every hour a participant ships before midnight Eastern at
+// the end of December 29 earns embers to lay on the grant they want; each
+// grant's ice takes 1,000 hours' worth. FROST_STARTS_AT and FROST_ENDS_AT
+// (RFC 3339) move when it comes and goes, to try it out.
+var frostGoal = api.FrostGoal{
+	Starts:      time.Date(2026, time.December, 23, 0, 0, 0, 0, time.FixedZone("EST", -5*3600)),
+	Ends:        time.Date(2026, time.December, 30, 0, 0, 0, 0, time.FixedZone("EST", -5*3600)),
+	StepSeconds: 1000 * 3600,
+	Steps:       4,
+}
+
 // Superadmins are admins who can also read the audit log. It's exactly these
 // Slack IDs, set at startup and every sign-in, and nothing in the app can
 // change it: adding someone takes a commit here.
@@ -290,6 +302,21 @@ func main() {
 		lapseConfig.BaseURL = "http://localhost" + addr + "/dev/lapse"
 		lapseConfig.ProgramKey = "pk_lapse_dev"
 	}
+	frost := frostGoal
+	if s := os.Getenv("FROST_STARTS_AT"); s != "" {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			log.Fatalf("FROST_STARTS_AT: %v", err)
+		}
+		frost.Starts = t
+	}
+	if s := os.Getenv("FROST_ENDS_AT"); s != "" {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			log.Fatalf("FROST_ENDS_AT: %v", err)
+		}
+		frost.Ends = t
+	}
 	apiRoutes := &api.API{
 		Pool:          pool,
 		Queries:       db.New(pool),
@@ -300,6 +327,7 @@ func main() {
 		Uploads:       uploadStore,
 		HoursStart:    hoursStart,
 		CommunityGoal: communityGoal,
+		Frost:         frost,
 		SaleEnd:       saleEnd,
 		// Off unless set. Sidekick is Hack Club's review platform; see
 		// api/sidekick.go and planning/REVIEW_FLOW.md.
@@ -420,6 +448,7 @@ func main() {
 		r.Mount("/dev/hackatime", devhackatime.New(cmp.Or(os.Getenv("DEV_HACKATIME_FILE"), "data/devhackatime.json")).Routes())
 		r.With(auth.RequireUser).Post("/dev/box", apiRoutes.DevGrantBox)
 		r.With(auth.RequireUser).Post("/dev/stamp", apiRoutes.DevGiveStamp)
+		r.With(auth.RequireUser).Post("/dev/frost", apiRoutes.DevFrost)
 	}
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {

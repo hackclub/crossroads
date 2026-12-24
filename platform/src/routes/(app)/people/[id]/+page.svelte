@@ -31,6 +31,8 @@
 	import gravel from '#lib/assets/featured/gravel.webp';
 	import gravelMask from '#lib/assets/featured/gravel-mask.svg';
 	import gravelMaskTall from '#lib/assets/featured/gravel-mask-tall.svg';
+	import bridgeBack from '#lib/assets/featured/bridge-back.webp';
+	import bridgeFront from '#lib/assets/featured/bridge-front.webp';
 	import corkboard from '#lib/assets/profile/corkboard.webp';
 	import paper from '#lib/assets/profile/paper.webp';
 	import { hours, date } from '#lib/format.js';
@@ -596,6 +598,11 @@
 {:else}
 	{#if wide}
 		<div class="stage" style="width: {vw}px; margin-inline: calc(50% - {vw / 2}px); --k: {k}">
+			<!-- The viaduct under the track, as on Home (FeaturedTrain.svelte). -->
+			<div class="viaduct" aria-hidden="true">
+				<img class="bridge back-arches" src={bridgeBack} alt="" />
+				<img class="bridge front-arches" src={bridgeFront} alt="" />
+			</div>
 			<!-- The track the train stands on, and the gravel under it, all the way across. -->
 			<div class="trackside" aria-hidden="true" style={scenery}>
 				<div class="track-run" style="--tie: url({tie}); --rail: url({rail})"></div>
@@ -808,6 +815,24 @@
 		translate: -50% 0;
 		pointer-events: none;
 	}
+	/* The viaduct, the Home train's (FeaturedTrain.svelte) moved as the rest
+	   of the foreground is: 62px right and 213px up. It's cut off at the foot
+	   of the stage so it stays behind the postcards and ships, and doesn't run
+	   over what's under them. */
+	.viaduct {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		width: max(calc(1728px * var(--k)), 100%);
+		translate: -50% 0;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	/* Faded out by halfway down, so the arches don't run on under the ships. */
+	.bridge { position: absolute; max-width: none; height: auto; mask-image: linear-gradient(#000 12%, transparent 50%); }
+	.back-arches { left: calc(-89 / 1728 * 100%); top: calc(383px * var(--k)); width: calc(1965.212 / 1728 * 100%); }
+	.front-arches { left: calc(-9 / 1728 * 100%); top: calc(402.25px * var(--k)); width: calc(1850.783 / 1728 * 100%); }
 	/* "Rail/Track" at frame y 544: ties 58px apart (the texture's eight to
 	   464px, not squeezed as on Home), and the 11px steel rail along their top. */
 	.track-run {
@@ -1072,4 +1097,24 @@
 		.picture:not(.on-car) { width: 76px; height: 76px; }
 		.picture.initial { font-size: 40px; }
 	}
+
+	/* ---- Under the frost ----
+	   What moves carries its own frost (FrostFilter.svelte), so it doesn't
+	   slide about under ice that stays still, and sits above the page's
+	   (z-index 16) so it isn't frosted twice; in the same order as before,
+	   the train over the postcards over the ships. The scenery under them
+	   stays under the page's frost. A filter can't ease between lists with
+	   the frost in them, so the cars and postcards that are dimmed till you
+	   point at them are dimmed one level in. */
+	:global(.frosted) .train { z-index: 19; }
+	:global(.frosted) .train > :is(.neighbour, .banner) { filter: url(#ice-wide); }
+	:global(.frosted) .train .neighbour .design { filter: brightness(0.78) saturate(0.85); transition: filter 0.2s; }
+	:global(.frosted) .train .neighbour:is(:hover:not(:disabled), :focus-visible) .design { filter: none; }
+	:global(.frosted) .carousel { z-index: 18; }
+	:global(.frosted) .carousel .slot { filter: url(#ice-wide); }
+	:global(.frosted) .carousel .slot > div { filter: brightness(0.92); transition: filter 0.25s; }
+	:global(.frosted) .carousel .slot:is(.middle, :hover) > div { filter: none; }
+	:global(.frosted) .open { z-index: 18; filter: url(#ice-wide); }
+	:global(.frosted) .ships { z-index: 17; }
+	:global(.frosted) .ships :is(.ship, .none) { filter: url(#ice-wide); }
 </style>

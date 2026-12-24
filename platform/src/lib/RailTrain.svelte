@@ -270,4 +270,11 @@
 		.rail { --gutter: 16px; margin-top: 16px; }
 		.strip { --car: 460px; }
 	}
+
+	/* Under the frost the train carries its own (FrostFilter.svelte), so it
+	   doesn't slide about under ice that stays still, and rides above the
+	   page's frost (z-index 16) to keep from being frosted twice. The rails
+	   stay under the page's. */
+	:global(.frosted) .arrive { position: relative; z-index: 17; }
+	:global(.frosted) .strip { filter: url(#ice); }
 </style>

@@ -838,6 +838,21 @@ type FeedbackTemplate struct {
 	UpdatedAt time.Time
 }
 
+type FrostEmber struct {
+	ID        int64
+	UserID    int64
+	GrantID   string
+	Embers    int32
+	CreatedAt time.Time
+}
+
+type FrostGrant struct {
+	GrantID     string
+	ThawedBy    *int64
+	ThawedAt    *time.Time
+	FinalMelted *int64
+}
+
 type HardRejectCheck struct {
 	ShipEventID  int64
 	SubmissionID int64
@@ -1233,6 +1248,7 @@ type ShopItem struct {
 	DiscountEndsAt     *time.Time
 	Featured           bool
 	SpecialStampTypeID *int64
+	FrostGrant         *string
 }
 
 type SlackChannelInvite struct {

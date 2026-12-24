@@ -40,6 +40,7 @@ type API struct {
 	Uploads       *uploads.Store // project screenshots; nil turns uploading off
 	HoursStart    time.Time      // when Hackatime time starts counting; activity before it isn't shown
 	CommunityGoal CommunityGoal  // the home page's "Repair Bridge" goal
+	Frost         FrostGoal      // December's community event (frost.go)
 	SaleEnd       time.Time      // until then the shop is on sale (sale.go); zero for no sale
 	// The secret Sidekick sends to POST /api/sidekick (sidekick.go). Empty
 	// turns the endpoint off.
@@ -144,6 +145,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Post("/assistant-actions/{actionID}/approve", a.approveAssistantAction)
 	r.Post("/assistant-actions/{actionID}/decline", a.declineAssistantAction)
 	r.Get("/community", a.community)
+	r.Get("/frost", a.frost)
+	r.Post("/frost/embers", a.layFrostEmbers)
 	if a.Uploads != nil {
 		r.Post("/uploads", a.Uploads.Upload)
 	}

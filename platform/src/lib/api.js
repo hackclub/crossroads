@@ -155,3 +155,17 @@ export async function devGiveStamp() {
 	if (!res.ok) throw new ApiError(res.status, data?.error ?? `Couldn't add a stamp (${res.status}).`);
 	return data;
 }
+
+// Dev mode: play the frost through without real ships (POST /dev/frost; see
+// FrostDev.svelte). Answers as GET /api/frost does.
+export async function devFrost(body) {
+	forget();
+	const res = await fetch('/dev/frost', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+	const data = await res.json().catch(() => null);
+	if (!res.ok) throw new ApiError(res.status, data?.error ?? `The frost test failed (${res.status}).`);
+	return data;
+}

@@ -199,4 +199,10 @@
 	.picture.initial { display: grid; place-items: center; font-size: 18px; background: var(--navy-deep); color: var(--text); }
 	.loading { min-height: 420px; opacity: 0.45; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+	/* Under the frost: a paper darker than the frost anywhere, so it
+	   comes out an even slate blue instead of flipping to brown where the frost
+	   is darker (the frost takes each colour from its own), and light enough
+	   that the frost's crystals stay quiet behind the words. */
+	:global(.frosted) .postcard { --ink-soft: #423a35; background: linear-gradient(rgb(160 160 152 / 0.94), rgb(160 160 152 / 0.94)), var(--leak); }
 </style>
