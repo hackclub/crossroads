@@ -411,6 +411,10 @@ type MeJSON struct {
 	// they've been asked).
 	DMsEnabled    bool  `json:"dms_enabled"`
 	OnLandingPage *bool `json:"on_landing_page"`
+	// Reviewers: whether it DMs them HQ's feedback on their reviews, and
+	// reviews sent back for them to change.
+	FeedbackDMsEnabled bool `json:"feedback_dms_enabled"`
+	SentBackDMsEnabled bool `json:"sent_back_dms_enabled"`
 	// Whether other people can see their profile: not until they've been
 	// told profiles are public and said to go ahead (api.goPublic).
 	ProfilePublic bool `json:"profile_public"`
@@ -424,7 +428,8 @@ func ToMeJSON(user *db.User) MeJSON {
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
 		admin || reviewer && user.CanHardwareFraudReview,
-		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage, user.ProfilePublicAt != nil,
+		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage,
+		user.FeedbackDmsEnabled, user.SentBackDmsEnabled, user.ProfilePublicAt != nil,
 		AssistantsAllowed(user.Role)}
 }
 

@@ -18,7 +18,7 @@ with invite as (
 update users set role = invite.role, can_review = users.can_review or invite.role = 'reviewer'
 from invite
 where users.id = $1
-returning users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review
+returning users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled
 `
 
 type ClaimRoleInviteParams struct {
@@ -64,6 +64,8 @@ func (q *Queries) ClaimRoleInvite(ctx context.Context, arg ClaimRoleInviteParams
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
@@ -93,7 +95,7 @@ func (q *Queries) DeleteRoleInviteByEmail(ctx context.Context, email string) (in
 }
 
 const getUser = `-- name: GetUser :one
-select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review from users where id = $1
+select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled from users where id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -130,12 +132,14 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review from users where lower(email) = lower($1::text)
+select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled from users where lower(email) = lower($1::text)
 order by id
 limit 1
 `
@@ -174,6 +178,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
@@ -267,7 +273,7 @@ func (q *Queries) ListRoleInvites(ctx context.Context) ([]ListRoleInvitesRow, er
 
 const makeProfilePublic = `-- name: MakeProfilePublic :one
 update users set profile_public_at = coalesce(profile_public_at, now()) where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 // They've seen that profiles are public and said to go ahead (migration 65).
@@ -306,12 +312,14 @@ func (q *Queries) MakeProfilePublic(ctx context.Context, id int64) (User, error)
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
 
 const searchUsers = `-- name: SearchUsers :many
-select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review from users
+select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled from users
 where $1::text = ''
     or name ilike '%' || $1::text || '%'
     or ($2::bool and email ilike '%' || $1::text || '%')
@@ -367,6 +375,8 @@ func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]Use
 			&i.Corkboard,
 			&i.ProfilePublicAt,
 			&i.CanHardwareFraudReview,
+			&i.FeedbackDmsEnabled,
+			&i.SentBackDmsEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -380,7 +390,7 @@ func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]Use
 
 const setEmporiumAccess = `-- name: SetEmporiumAccess :one
 update users set emporium_access_at = $2, emporium_note = $3, emporium_granted_by = $4 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type SetEmporiumAccessParams struct {
@@ -430,13 +440,15 @@ func (q *Queries) SetEmporiumAccess(ctx context.Context, arg SetEmporiumAccessPa
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
 
 const setUserName = `-- name: SetUserName :one
 update users set name = $2, name_customized = $3 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type SetUserNameParams struct {
@@ -480,13 +492,15 @@ func (q *Queries) SetUserName(ctx context.Context, arg SetUserNameParams) (User,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
 
 const setUserPermissions = `-- name: SetUserPermissions :one
 update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4, can_hardware_fraud_review = $5 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type SetUserPermissionsParams struct {
@@ -537,13 +551,15 @@ func (q *Queries) SetUserPermissions(ctx context.Context, arg SetUserPermissions
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
 
 const setUserRole = `-- name: SetUserRole :one
 update users set role = $2 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type SetUserRoleParams struct {
@@ -585,6 +601,8 @@ func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) (User,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
@@ -592,20 +610,30 @@ func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) (User,
 const setUserSettings = `-- name: SetUserSettings :one
 update users
 set dms_enabled = coalesce($1, dms_enabled),
-    on_landing_page = coalesce($2, on_landing_page)
-where id = $3
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+    on_landing_page = coalesce($2, on_landing_page),
+    feedback_dms_enabled = coalesce($3, feedback_dms_enabled),
+    sent_back_dms_enabled = coalesce($4, sent_back_dms_enabled)
+where id = $5
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type SetUserSettingsParams struct {
-	DmsEnabled    *bool
-	OnLandingPage *bool
-	ID            int64
+	DmsEnabled         *bool
+	OnLandingPage      *bool
+	FeedbackDmsEnabled *bool
+	SentBackDmsEnabled *bool
+	ID                 int64
 }
 
 // The settings page's choices; a null one stays as it is.
 func (q *Queries) SetUserSettings(ctx context.Context, arg SetUserSettingsParams) (User, error) {
-	row := q.db.QueryRow(ctx, setUserSettings, arg.DmsEnabled, arg.OnLandingPage, arg.ID)
+	row := q.db.QueryRow(ctx, setUserSettings,
+		arg.DmsEnabled,
+		arg.OnLandingPage,
+		arg.FeedbackDmsEnabled,
+		arg.SentBackDmsEnabled,
+		arg.ID,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -638,6 +666,8 @@ func (q *Queries) SetUserSettings(ctx context.Context, arg SetUserSettingsParams
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }
@@ -703,7 +733,7 @@ on conflict (hca_id) do update set
     address = excluded.address,
     verification_status = excluded.verification_status,
     ysws_eligible = excluded.ysws_eligible
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled
 `
 
 type UpsertUserFromHCAParams struct {
@@ -766,6 +796,8 @@ func (q *Queries) UpsertUserFromHCA(ctx context.Context, arg UpsertUserFromHCAPa
 		&i.Corkboard,
 		&i.ProfilePublicAt,
 		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
 	)
 	return i, err
 }

@@ -61,6 +61,7 @@
 	let approvedHours = $state(0);
 	let feedback = $state('');
 	let notes = $state('');
+	let reviewerFeedback = $state(''); // HQ's, for the reviewer who approved it
 	// Ticked by default: a reviewer unticks it to skip the fraud check.
 	let sendToFraud = $state(true);
 	// Approving more hours than Hackatime tracked, with a reason.
@@ -128,6 +129,10 @@
 	const FROM = { fraud_check: 'the fraud check', awaiting_hq: 'HQ sign-off' };
 	// Who "Back to review" returns it to.
 	const approvedBy = $derived(approval?.actor?.name ?? 'the reviewer');
+	// HQ writes feedback for that reviewer where other stages have notes. Not
+	// on their own review, and a hard reject still needs its reason as well.
+	const givesFeedback = $derived(stage === 'hq' && !sendingOn && !!approval?.actor && approval.actor.id !== session.me.id);
+	const showNotes = $derived(!givesFeedback || action === 'hard_reject');
 	const fraudPass = $derived(shipEvents.findLast((e) => e.kind === 'fraud_pass'));
 	// The maker as Hack Club Auth has them, which is what the Unified YSWS DB
 	// gets: "" if there's no name on file.
@@ -216,7 +221,7 @@
 		id;
 		result = null;
 		action = 'approve';
-		feedback = notes = '';
+		feedback = notes = reviewerFeedback = '';
 		sendToFraud = true;
 		overrideReason = technicalFeatures = deflationReason = '';
 		editing = false;
@@ -351,7 +356,7 @@
 		e.preventDefault();
 		formError = '';
 		// A hard reject is a rejection that stops the project being shipped again.
-		const body = { action: action === 'hard_reject' ? 'reject' : action === 'send_back_queue' ? 'send_back' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: (!sendingOn && feedback) || undefined, internal_notes: notes || undefined };
+		const body = { action: action === 'hard_reject' ? 'reject' : action === 'send_back_queue' ? 'send_back' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: (!sendingOn && feedback) || undefined, internal_notes: (showNotes && notes) || undefined, reviewer_feedback: (givesFeedback && reviewerFeedback) || undefined };
 		if (action === 'hard_reject') body.block_resubmit = true;
 		if (action === 'send_back_queue') body.to_queue = true;
 		if (action === 'approve') {
@@ -396,7 +401,7 @@
 		try {
 			result = await api('POST', `/review/submissions/${sub.id}`, body);
 			result.stage = stage;
-			feedback = notes = technicalFeatures = deflationReason = '';
+			feedback = notes = reviewerFeedback = technicalFeatures = deflationReason = '';
 			editing = false;
 			await load();
 		} catch (err) {
@@ -963,16 +968,25 @@
 										<small>Required. What accounts for the hours. Goes to the Unified YSWS DB.</small>
 									</label>
 								{/if}
-								<label class="field grow">
-									<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'send_back_queue' ? 'Why send it back?' : action === 'fraud_check' ? 'What should the fraud check look at?' : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
-									<textarea bind:value={notes} data-track="notes" required={sendingOn || action === 'hard_reject'} placeholder={action === 'fraud_check' ? 'For example: most of the commits landed in one hour, and the repo was created last week.' : stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
-									<small>
-										{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'send_back_queue' ? 'Required. Reviewers only; the next reviewer sees it on the timeline.' : action === 'fraud_check' ? 'Required. Reviewers only; the fraud check sees it on the timeline.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
-									</small>
-								</label>
+								{#if showNotes}
+									<label class="field grow">
+										<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'send_back_queue' ? 'Why send it back?' : action === 'fraud_check' ? 'What should the fraud check look at?' : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
+										<textarea bind:value={notes} data-track="notes" required={sendingOn || action === 'hard_reject'} placeholder={action === 'fraud_check' ? 'For example: most of the commits landed in one hour, and the repo was created last week.' : stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
+										<small>
+											{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'send_back_queue' ? 'Required. Reviewers only; the next reviewer sees it on the timeline.' : action === 'fraud_check' ? 'Required. Reviewers only; the fraud check sees it on the timeline.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
+										</small>
+									</label>
+								{/if}
+								{#if givesFeedback}
+									<label class="field grow">
+										<span>Feedback for {approvedBy}</span>
+										<textarea bind:value={reviewerFeedback} data-track="reviewer-feedback" maxlength="5000" placeholder="For example: good catch on the copied tutorial. Next time, say which hours it covers."></textarea>
+										<small>Optional. Other reviewers can see it; the maker can't.</small>
+									</label>
+								{/if}
 								{#if !sendingOn}
 									<label class="field grow">
-										<span>Feedback for them</span>
+										<span>{givesFeedback ? 'Feedback for the maker' : 'Feedback for them'}</span>
 										{#if templates.length}
 											<select onchange={useTemplate} aria-label="Insert a feedback template">
 												<option value="">Insert a template…</option>

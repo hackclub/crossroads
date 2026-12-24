@@ -2,10 +2,11 @@
 	// The review queues: software and hardware ships waiting for a reviewer,
 	// and ships waiting for the fraud check and for HQ sign-off. See
 	// backend/api/stages.go for the rules.
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
-	import { session } from '#lib/session.svelte.js';
+	import { session, refresh } from '#lib/session.svelte.js';
 	import { hours, date, CATEGORY_LABELS } from '#lib/format.js';
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time, legalName } from '#lib/review.js';
 	import LegalName from '#lib/review/LegalName.svelte';
@@ -16,14 +17,18 @@
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
+	import ReviewFeedback from '#lib/review/ReviewFeedback.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
 	import HardwareBank from '#lib/review/HardwareBank.svelte';
 	import { track } from '#lib/usage.js';
 	import { queueFilters, saveQueueFilters, filtersFor, nextFilters, filtering } from '#lib/review/filters.svelte.js';
 
-	// Besides the three queues: decided ships, (HQ and admins) every
+	const unseen = $derived(session.me?.unseen_feedback ?? 0);
+
+	// Besides the three queues: HQ's feedback on your reviews, decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
 	const EXTRA = $derived({
+		feedback: { label: 'Review feedback', blurb: 'What HQ said about your reviews, with the review each is about.' },
 		past: { label: 'Past reviews', blurb: 'Ships that have been decided. Open one to see what happened.' },
 		...(canManageRejections(session.me) ? { rejected: { label: 'Rejected', blurb: 'Every rejected ship. Change a soft reject to hard or back, or undo a rejection.' } } : {}),
 		...(canManageRejections(session.me) ? { checks: { label: 'Hard reject check', blurb: "Reviewers' hard rejects, waiting for HQ or an admin to agree before they take effect." } } : {}),
@@ -34,6 +39,9 @@
 	const wanted = $derived(page.url.searchParams.get('stage'));
 	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : 'review');
 	const queue = $derived(!!STAGES[stage]);
+	// Feedback from HQ since the site was opened counts too. (The feedback tab
+	// does this itself, once it has checked it off.)
+	if (untrack(() => stage) !== 'feedback') refresh().catch(() => {});
 	const canDecide = $derived(queue && canDecideStage(session.me, stage));
 	// Which tabs reviewers use (see lib/usage.js).
 	$effect(() => track('page', `review.${stage}`, { page: 'review' }));
@@ -188,13 +196,17 @@
 		</button>
 	{/each}
 	{#each Object.entries(EXTRA) as [key, s]}
-		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>{s.label}</button>
+		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>
+			{s.label}{#if key === 'feedback' && unseen}{' '}<span class="tab-count unseen">{unseen}<span class="visually-hidden"> new</span></span>{/if}
+		</button>
 	{/each}
 </div>
 
 <div id="review-panel" role="tabpanel" aria-labelledby="tab-{stage}">
 
-{#if stage === 'prereviews'}
+{#if stage === 'feedback'}
+	<ReviewFeedback />
+{:else if stage === 'prereviews'}
 	<Prereviews />
 {:else if stage === 'checks'}
 	<HardRejectChecks />
@@ -366,5 +378,7 @@
 		.returned li { grid-template-columns: minmax(0, 1fr) auto; }
 		.returned .claim { grid-column: 1 / -1; grid-row: 2; }
 	}
+	.tab-count.unseen { background: var(--new); color: #000; text-shadow: none; font-weight: 700; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.tab-count { display: inline-block; min-width: 1.6em; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / 0.3); font-size: 0.8em; text-align: center; font-variant-numeric: tabular-nums; }
 </style>

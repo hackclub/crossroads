@@ -29,6 +29,7 @@ backend/
     activity.go       the admin activity numbers
     audit.go          GET /api/superadmin/audit-log
     announcements.go  Slack announcements: drafts, posting, engagement
+    reviewfeedback.go HQ's feedback for reviewers: their list, and the DMs about it and send-backs
     dms.go            Tickets, Please: Slack DMs about people's projects, and sending them
     reviewleaders.go  Tickets, Please's Sunday and Wednesday posts of the top three reviewers
     derby.go   the review derby: weekly picks of a reviewer, and the boxes for picking the winner
@@ -80,6 +81,7 @@ Responses always use explicit JSON structs with `snake_case` tags. Never return 
 | `project_hackatime_projects` | Which Hackatime projects count toward which project. The primary key is `(user_id, hackatime_project)`, so each counts toward at most one of the person's projects. |
 | `submissions` | Each time a project is sent for review: `status` (its stage, see REVIEW_FLOW.md), a snapshot of `hackatime_projects`, `hackatime_seconds` (the project's total then), `new_seconds` (what it claims), `approved_seconds` (what it pays once signed off), `feedback`, `internal_notes`, the first reviewer, `checks` and `fraud_reasons`, the fraud and HQ reviewers, the claim (`claimed_by`, `claim_expires_at`), `airtable_record_id`, `unified_submitted_at`. |
 | `ship_events` | A ship's timeline: comments (public or internal), `flagged`, and every decision (`approval`, `fraud_pass`, `sent_back`, `final_approval`, `rejection`) with its hours, `message` for the participant and `internal` notes. `submissions` is where a ship is now; this is how it got there. |
+| `review_feedback` | HQ's feedback for the reviewer of a ship (migration 84), one per HQ decision event, with the review as they wrote it, and `seen_at` once they've opened their list. |
 | `review_skips` | Who skipped which ship when, so Next leaves it alone for 3 hours. |
 | `feedback_templates` | Shared feedback snippets. |
 | `review_settings` | One row: `fraud_check_everything`, `large_ship_seconds`, `long_day_seconds`. |
@@ -265,7 +267,8 @@ The same bot DMs people when something happens to one of their projects, under t
 - **Only the real site DMs people.** Every other build sends every DM to #xr-station-test, saying who it was for (`DMRedirect`, set in `main.go` the way the announcement channel is), because dev-db is a copy of the real database with everyone's real Slack IDs.
 - **Failures:** Slack being down is tried again, waiting twice as long each time up to an hour. Rate limiting stops the pass. Errors that won't pass (`channel_not_found` and the like), someone with no Slack ID, and DMs more than a day old are given up on (`abandoned_at`, with `error` saying why), so a backend that gets a bot token late doesn't send stale news.
 - Text from people (project names, feedback) is escaped, so it can't make links or `@channel`s.
-- People can turn them off on the platform's Settings page (`users.dms_enabled`). Ones waiting to go out then are given up on too.
+- Reviewers get two more kinds, about their reviews rather than their projects (`api/reviewfeedback.go`): HQ's feedback, and a review sent back for them to change. Both have the review and a link to it.
+- People can turn them off on the platform's Settings page (`users.dms_enabled`; `feedback_dms_enabled` and `sent_back_dms_enabled` for the reviewers' two). Ones waiting to go out then are given up on too.
 - Only one server instance should send them, like the Airtable sync.
 
 ### The top reviewers

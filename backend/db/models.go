@@ -143,6 +143,8 @@ const (
 	ProjectDmKindReopened        ProjectDmKind = "reopened"
 	ProjectDmKindResubmitAllowed ProjectDmKind = "resubmit_allowed"
 	ProjectDmKindWelcome         ProjectDmKind = "welcome"
+	ProjectDmKindReviewFeedback  ProjectDmKind = "review_feedback"
+	ProjectDmKindReviewSentBack  ProjectDmKind = "review_sent_back"
 )
 
 func (e *ProjectDmKind) Scan(src interface{}) error {
@@ -186,7 +188,9 @@ func (e ProjectDmKind) Valid() bool {
 		ProjectDmKindRejected,
 		ProjectDmKindReopened,
 		ProjectDmKindResubmitAllowed,
-		ProjectDmKindWelcome:
+		ProjectDmKindWelcome,
+		ProjectDmKindReviewFeedback,
+		ProjectDmKindReviewSentBack:
 		return true
 	}
 	return false
@@ -199,6 +203,8 @@ func AllProjectDmKindValues() []ProjectDmKind {
 		ProjectDmKindReopened,
 		ProjectDmKindResubmitAllowed,
 		ProjectDmKindWelcome,
+		ProjectDmKindReviewFeedback,
+		ProjectDmKindReviewSentBack,
 	}
 }
 
@@ -1039,6 +1045,19 @@ type ReviewCrunchPeriod struct {
 	CreatedAt        time.Time
 }
 
+type ReviewFeedback struct {
+	ID                int64
+	ShipEventID       int64
+	SubmissionID      int64
+	ReviewerID        int64
+	Feedback          string
+	TechnicalFeatures *string
+	Justification     *string
+	MakerFeedback     *string
+	CreatedAt         time.Time
+	SeenAt            *time.Time
+}
+
 type ReviewInvoice struct {
 	ID         int64
 	ReviewerID int64
@@ -1359,4 +1378,6 @@ type User struct {
 	Corkboard              []byte
 	ProfilePublicAt        *time.Time
 	CanHardwareFraudReview bool
+	FeedbackDmsEnabled     bool
+	SentBackDmsEnabled     bool
 }

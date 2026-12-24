@@ -213,6 +213,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Post("/hard-reject-check", a.checkHardReject)
 		})
 		r.Get("/hard-rejects", a.hardRejectChecks)
+		r.Get("/feedback", a.reviewFeedback) // reviewfeedback.go
+		r.Post("/feedback/seen", a.markReviewFeedbackSeen)
 		r.Get("/compensation", a.compensation)
 		r.Put("/compensation/method", a.setPayMethod)
 		r.Post("/compensation/invoices", a.createInvoice)
@@ -311,6 +313,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	// Whether the review pages show pre-reviews (prereview.go).
 	canPrereview := false
+	var unseenFeedback int64 // HQ's, on their reviews (reviewfeedback.go)
 	if p := permissionsOf(user); p.any() {
 		settings, err := a.Queries.GetReviewSettings(r.Context())
 		if err != nil {
@@ -318,12 +321,17 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		canPrereview = canSeePrereviews(user, settings)
+		if unseenFeedback, err = a.Queries.CountUnseenReviewFeedback(r.Context(), user.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	respond.JSON(w, http.StatusOK, struct {
 		auth.MeJSON
-		StampsPerHour int  `json:"stamps_per_hour"`
-		CanPrereview  bool `json:"can_prereview"`
-	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview})
+		StampsPerHour  int   `json:"stamps_per_hour"`
+		CanPrereview   bool  `json:"can_prereview"`
+		UnseenFeedback int64 `json:"unseen_feedback"`
+	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview, unseenFeedback})
 }
 
 // decode reads a JSON request body into v and rejects fields v doesn't have.
