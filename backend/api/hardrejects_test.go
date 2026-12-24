@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scherepi/crossroads-backend/db"
 )
@@ -248,5 +249,76 @@ func TestHardRejectAtTheFraudCheckLooksUnchanged(t *testing.T) {
 	if after[0].Status != "final_check" || after[0].Status != before[0].Status || deref(after[0].ApprovedSeconds) == 0 ||
 		deref(after[0].ApprovedSeconds) != deref(before[0].ApprovedSeconds) || len(after[0].Messages) != len(before[0].Messages) {
 		t.Errorf("before %+v, after %+v", before[0], after[0])
+	}
+}
+
+// A held hard reject nobody checks in two days is upheld by itself, as if HQ
+// had, unless an admin turned that off.
+func TestHardRejectUpheldAfterTwoDays(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
+	hq := e.newStageReviewer(t, "UHQ", true, true, true)
+	admin := e.newAdmin(t)
+	user, id := e.shipFor(t, "U1", 3)
+	projectID := e.projectOf(t, id)
+	if status, result := e.decide(t, reviewer, id, scriptReject); status != http.StatusOK || result.Submission.Status != "reject_check" {
+		t.Fatalf("hard reject: %d %+v", status, result)
+	}
+	run := func(after time.Duration) {
+		t.Helper()
+		if err := e.api.AutoUpholdHardRejects(context.Background(), time.Now().Add(after)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Not two days yet.
+	run(47 * time.Hour)
+	if len(e.waitingHardRejects(t, hq)) != 1 {
+		t.Fatal("upheld before two days")
+	}
+
+	// Turned off, it waits however long it takes.
+	var settings struct {
+		AutoUphold bool `json:"auto_uphold_hard_rejects"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "GET", "/api/admin/review-settings", nil, &settings)
+	if !settings.AutoUphold {
+		t.Error("auto-upholding is off to start with")
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/review-settings", map[string]any{"auto_uphold_hard_rejects": false}, &settings)
+	if settings.AutoUphold {
+		t.Error("still on after turning it off")
+	}
+	run(30 * 24 * time.Hour)
+	if len(e.waitingHardRejects(t, hq)) != 1 {
+		t.Fatal("upheld while turned off")
+	}
+
+	// On, after two days: it takes effect and its owner is told.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/review-settings", map[string]any{"auto_uphold_hard_rejects": true}, nil)
+	run(49 * time.Hour)
+	if len(e.waitingHardRejects(t, hq)) != 0 {
+		t.Fatal("still waiting after two days")
+	}
+	blocked, ships := e.ownerView(t, user, projectID)
+	if !blocked || ships[0].Status != "rejected" || deref(ships[0].Feedback) != "This time was made by a script." {
+		t.Errorf("the owner sees %v %+v", blocked, ships[0])
+	}
+	if got := dmKinds(e.projectDMs(t, projectID)); !slices.Equal(got, []string{"rejected"}) {
+		t.Errorf("DMs: %v", got)
+	}
+	var verdict string
+	var checkedBy *int64
+	if err := e.pool.QueryRow(context.Background(), "select verdict, checked_by from hard_reject_checks where submission_id = $1", id).Scan(&verdict, &checkedBy); err != nil {
+		t.Fatal(err)
+	}
+	if verdict != "upheld" || checkedBy != nil {
+		t.Errorf("recorded as %q by %v, want upheld by nobody", verdict, checkedBy)
+	}
+
+	// Nothing left: running again changes nothing.
+	run(49 * time.Hour)
+	if got := dmKinds(e.projectDMs(t, projectID)); len(got) != 1 {
+		t.Errorf("DMs after running again: %v", got)
 	}
 }

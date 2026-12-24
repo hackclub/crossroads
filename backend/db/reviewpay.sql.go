@@ -1004,7 +1004,7 @@ func (q *Queries) ReviewPointsUpTo(ctx context.Context, arg ReviewPointsUpToPara
 }
 
 const setAutoPayReviewTickets = `-- name: SetAutoPayReviewTickets :one
-update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from
+update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects
 `
 
 type SetAutoPayReviewTicketsParams struct {
@@ -1026,6 +1026,7 @@ func (q *Queries) SetAutoPayReviewTickets(ctx context.Context, arg SetAutoPayRev
 		&i.AutoPayReviewTicketsBy,
 		&i.BonusesFrom,
 		&i.FinalChecksHalfFrom,
+		&i.AutoUpholdHardRejects,
 	)
 	return i, err
 }

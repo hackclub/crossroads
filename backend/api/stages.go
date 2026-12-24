@@ -376,7 +376,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 			if err := q.BlockResubmit(ctx, db.BlockResubmitParams{ID: s.ProjectID, ResubmitBlockedBy: &reviewer.ID, ResubmitBlockReason: &d.InternalNotes}); err != nil {
 				return out, err
 			}
-			if out.StampsForfeited, err = forfeitStamps(ctx, q, s.ProjectID, reviewer.ID); err != nil {
+			if out.StampsForfeited, err = forfeitStamps(ctx, q, s.ProjectID, &reviewer.ID); err != nil {
 				return out, err
 			}
 		}

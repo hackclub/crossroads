@@ -359,6 +359,8 @@ func main() {
 	go apiRoutes.RunHCBGrants(ctx, 10*time.Minute)
 	// Reviewer bonus tickets as they're earned (api/reviewbonuses.go).
 	go apiRoutes.RunReviewBonuses(ctx, time.Minute)
+	// Hard rejects nobody checked in two days are upheld (api/hardrejects.go).
+	go apiRoutes.RunHardRejectAutoUphold(ctx, 10*time.Minute)
 	// Repo languages GitHub couldn't give when a project shipped, for the
 	// review queue's filter (api/languages.go).
 	go apiRoutes.RunRepoLanguages(ctx, 30*time.Minute)

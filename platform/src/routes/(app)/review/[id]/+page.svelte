@@ -578,6 +578,7 @@
 					<div class="links">
 						{#if p.demo_url}<a class="btn small primary" href={p.demo_url} target="_blank" rel="noreferrer" data-track="demo">Try the demo</a>{/if}
 						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer" data-track="repo">Repo</a>{/if}
+						{#if p.hardware && d.hardware?.fart_url}<a class="btn small ghost" href={d.hardware.fart_url} target="_blank" rel="noopener noreferrer" data-track="hw.fart">Open in FART</a>{/if}
 						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
 						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
 						<!-- Hard-rejected projects can't be featured, and nobody awards their own. -->

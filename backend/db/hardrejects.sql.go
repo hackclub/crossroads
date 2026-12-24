@@ -75,6 +75,37 @@ func (q *Queries) GetShipEvent(ctx context.Context, id int64) (ShipEvent, error)
 	return i, err
 }
 
+const listOverdueHardRejects = `-- name: ListOverdueHardRejects :many
+select c.submission_id from hard_reject_checks c
+join submissions on submissions.id = c.submission_id
+where c.verdict is null and c.held and submissions.status = 'reject_check'
+    and c.created_at < $1
+order by c.created_at, c.ship_event_id
+limit 50
+`
+
+// Held hard rejects nobody has checked since before older_than, the oldest
+// first: they get agreed with by themselves.
+func (q *Queries) ListOverdueHardRejects(ctx context.Context, olderThan time.Time) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listOverdueHardRejects, olderThan)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var submission_id int64
+		if err := rows.Scan(&submission_id); err != nil {
+			return nil, err
+		}
+		items = append(items, submission_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaitingHardRejects = `-- name: ListWaitingHardRejects :many
 select c.ship_event_id, c.submission_id, c.held, c.created_at,
     e.stage, e.message as feedback, e.internal as reason,
