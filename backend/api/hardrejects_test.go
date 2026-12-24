@@ -253,7 +253,7 @@ func TestHardRejectAtTheFraudCheckLooksUnchanged(t *testing.T) {
 }
 
 // A held hard reject nobody checks in two days is upheld by itself, as if HQ
-// had, unless an admin turned that off.
+// had, once an admin turns that on.
 func TestHardRejectUpheldAfterTwoDays(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
@@ -271,31 +271,30 @@ func TestHardRejectUpheldAfterTwoDays(t *testing.T) {
 		}
 	}
 
-	// Not two days yet.
-	run(47 * time.Hour)
-	if len(e.waitingHardRejects(t, hq)) != 1 {
-		t.Fatal("upheld before two days")
-	}
-
-	// Turned off, it waits however long it takes.
+	// Off to start with, it waits however long it takes.
 	var settings struct {
 		AutoUphold bool `json:"auto_uphold_hard_rejects"`
 	}
 	e.mustCall(t, admin, http.StatusOK, "GET", "/api/admin/review-settings", nil, &settings)
-	if !settings.AutoUphold {
-		t.Error("auto-upholding is off to start with")
-	}
-	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/review-settings", map[string]any{"auto_uphold_hard_rejects": false}, &settings)
 	if settings.AutoUphold {
-		t.Error("still on after turning it off")
+		t.Error("auto-upholding is on to start with")
 	}
 	run(30 * 24 * time.Hour)
 	if len(e.waitingHardRejects(t, hq)) != 1 {
 		t.Fatal("upheld while turned off")
 	}
 
-	// On, after two days: it takes effect and its owner is told.
-	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/review-settings", map[string]any{"auto_uphold_hard_rejects": true}, nil)
+	// Turned on, but not two days yet.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/review-settings", map[string]any{"auto_uphold_hard_rejects": true}, &settings)
+	if !settings.AutoUphold {
+		t.Error("still off after turning it on")
+	}
+	run(47 * time.Hour)
+	if len(e.waitingHardRejects(t, hq)) != 1 {
+		t.Fatal("upheld before two days")
+	}
+
+	// After two days: it takes effect and its owner is told.
 	run(49 * time.Hour)
 	if len(e.waitingHardRejects(t, hq)) != 0 {
 		t.Fatal("still waiting after two days")

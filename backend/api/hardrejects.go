@@ -9,8 +9,8 @@ package api
 //	requeue  the ship goes back to the review queue; its owner is told nothing
 //
 // Its owner hears nothing until then. One nobody has checked after two days
-// is upheld by itself (AutoUpholdHardRejects), unless an admin turned that
-// off in the review settings. Hard rejects from before the check
+// is upheld by itself (AutoUpholdHardRejects), if an admin has turned that
+// on in the review settings (off by default). Hard rejects from before the check
 // existed had already taken effect: upholding one changes nothing, softening
 // one lets the project back in, and requeueing one is undoing the rejection.
 // Reviewer pay pays a hard reject as a full review only once it's upheld
