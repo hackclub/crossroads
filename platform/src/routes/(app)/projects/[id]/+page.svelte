@@ -258,8 +258,6 @@
 			event('Project Shipped', { hardware: !!project.hardware });
 			notes = changes = '';
 			await load();
-			// After a first ship, LapseConnectPrompt asks them to connect Lapse.
-			window.dispatchEvent(new CustomEvent('crossroads:shipped'));
 		} catch (e) {
 			actionError = e.message;
 			if (e.status === 409) await load();

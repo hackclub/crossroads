@@ -285,29 +285,16 @@ func main() {
 	// admins with timelapse:read and admin:read, makes it find unlisted ones
 	// without the maker linking them. Dev mode fakes it (devlapse/), with a
 	// made-up key, so the real one never goes there.
-	//
-	// "Connect Lapse" (api/lapseconnect.go) needs an OAuth app made on Lapse
-	// (its developer settings), with LAPSE_CLIENT_ID and LAPSE_CLIENT_SECRET,
-	// and <the site>/api/lapse/callback registered as its redirect URL.
-	// Makers' tokens are encrypted with LAPSE_TOKEN_KEY, or the secret.
-	lapseConfig := lapse.Config{
-		BaseURL: os.Getenv("LAPSE_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY"),
-		ClientID: os.Getenv("LAPSE_CLIENT_ID"), ClientSecret: os.Getenv("LAPSE_CLIENT_SECRET"),
-		RedirectURL: cmp.Or(os.Getenv("LAPSE_REDIRECT_URL"), strings.TrimSuffix(publicURL, "/")+"/api/lapse/callback"),
-	}
-	lapseKey := cmp.Or(os.Getenv("LAPSE_TOKEN_KEY"), lapseConfig.ClientSecret)
+	lapseConfig := lapse.Config{BaseURL: os.Getenv("LAPSE_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY")}
 	if devMode {
 		lapseConfig.BaseURL = "http://localhost" + addr + "/dev/lapse"
 		lapseConfig.ProgramKey = "pk_lapse_dev"
-		lapseConfig.ClientID, lapseConfig.ClientSecret, lapseKey = "dev", "dev", "dev"
 	}
 	apiRoutes := &api.API{
 		Pool:          pool,
 		Queries:       db.New(pool),
 		Hackatime:     hackatime.New(hackatimeConfig),
 		Lapse:         lapse.New(lapseConfig),
-		LapseDevHints: devMode,
-		LapseTokenKey: lapseTokenKey(lapseKey),
 		HCA:           hcaClient,
 		StampsPerHour: stampsPerHour,
 		Uploads:       uploadStore,
@@ -471,13 +458,4 @@ func runsLocally(redirectURL string) bool {
 	}
 	ip := net.ParseIP(u.Hostname())
 	return ip != nil && ip.IsLoopback()
-}
-
-// lapseTokenKey is the key makers' Lapse tokens are encrypted with, or nil
-// (connecting off) without a secret.
-func lapseTokenKey(secret string) []byte {
-	if secret == "" {
-		return nil
-	}
-	return api.LapseTokenKey(secret)
 }

@@ -162,6 +162,10 @@ type decision struct {
 	ApprovedSeconds *int32 `json:"approved_seconds"`
 	Feedback        string `json:"feedback"`       // shown to the participant; required to reject
 	InternalNotes   string `json:"internal_notes"` // reviewers only; required to send back
+	// HQ's sign-offs and rejections: feedback for the reviewer who approved
+	// it, on their review. It goes on the timeline for every reviewer, in
+	// their list and in a DM (reviewfeedback.go).
+	ReviewerFeedback string `json:"reviewer_feedback"`
 	// Send-backs only: to the review queue for anyone to pick up, with a
 	// fresh review, rather than to the reviewer who approved it.
 	ToQueue bool `json:"to_queue"`
@@ -201,6 +205,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	var out decisionOutcome
 	d.Feedback = strings.TrimSpace(d.Feedback)
 	d.InternalNotes = strings.TrimSpace(d.InternalNotes)
+	d.ReviewerFeedback = strings.TrimSpace(d.ReviewerFeedback)
 	d.OverrideReason = strings.TrimSpace(d.OverrideReason)
 	d.TechnicalFeatures = strings.TrimSpace(d.TechnicalFeatures)
 	d.DeflationReason = strings.TrimSpace(d.DeflationReason)
@@ -236,7 +241,9 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		return out, problem(http.StatusUnprocessableEntity, "Only approvals take technical features or a deflation reason.")
 	case d.Action != "approve" && d.Justification != nil:
 		return out, problem(http.StatusUnprocessableEntity, "Only a sign-off can edit the reviewer's justification.")
-	case len(d.Feedback) > 5000 || len(d.InternalNotes) > 5000 || len(d.OverrideReason) > 5000 ||
+	case d.ReviewerFeedback != "" && d.Action != "approve" && d.Action != "reject":
+		return out, problem(http.StatusUnprocessableEntity, "Sending it on already says why in internal_notes, so leave reviewer_feedback out.")
+	case len(d.Feedback) > 5000 || len(d.InternalNotes) > 5000 || len(d.ReviewerFeedback) > 5000 || len(d.OverrideReason) > 5000 ||
 		len(d.TechnicalFeatures) > 5000 || len(d.DeflationReason) > 5000 || (d.Justification != nil && len(*d.Justification) > 5000):
 		return out, problem(http.StatusUnprocessableEntity, "Keep feedback and notes under 5,000 characters.")
 	}
@@ -305,6 +312,22 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		// The reviewer it was sent back to, changing their own review: not a
 		// new review, so reviewer pay doesn't pay for it again.
 		Redo: s.Status == db.SubmissionStatusPending && s.ReturnedTo != nil && *s.ReturnedTo == reviewer.ID}
+	reviewed := s // the review as it came in, which feedback and send-backs are about
+	if d.ReviewerFeedback != "" {
+		switch {
+		case s.Status != db.SubmissionStatusAwaitingHq:
+			return out, problem(http.StatusUnprocessableEntity, "Only HQ gives reviewers feedback, when signing off or rejecting.")
+		case s.ReviewerID == nil:
+			return out, problem(http.StatusUnprocessableEntity, "There's no reviewer on this ship to give feedback to.")
+		case *s.ReviewerID == reviewer.ID:
+			return out, problem(http.StatusUnprocessableEntity, "It's your own review, so there's nobody to give feedback to.")
+		}
+		text := "Feedback for the reviewer: " + d.ReviewerFeedback
+		if d.InternalNotes != "" {
+			text = d.InternalNotes + "\n\n" + text
+		}
+		event.Internal = &text
+	}
 	// deflate records why this approval is lower than what came in, and
 	// refuses one that doesn't say.
 	deflate := func(from, to int32) error {
@@ -535,6 +558,17 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	// Its pay, as of now (reviewpay.go).
 	if err := priceReview(ctx, q, out.Event); err != nil {
 		return out, err
+	}
+	// The reviewer hears from HQ, or that it's theirs to change.
+	if d.ReviewerFeedback != "" {
+		if err := a.addReviewFeedback(ctx, q, row.Project, reviewed, out.Event, reviewer.Name, d.ReviewerFeedback); err != nil {
+			return out, err
+		}
+	}
+	if d.Action == "send_back" && saved.ReturnedTo != nil {
+		if err := a.addSentBackDM(ctx, q, row.Project, reviewed, reviewer.Name, d.InternalNotes); err != nil {
+			return out, err
+		}
 	}
 	if flagged != nil {
 		if _, err := q.AddShipEvent(ctx, *flagged); err != nil {

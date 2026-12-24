@@ -20,8 +20,6 @@ package lapse
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,28 +35,17 @@ import (
 // may see: a draft, a deleted one, or one still rendering.
 var ErrNotFound = errors.New("Lapse has no published timelapse with that ID")
 
-// ErrUnauthorized means Lapse refused someone's token: it ran out (they last
-// 30 days, with no refresh) or was revoked. They have to connect again.
-var ErrUnauthorized = errors.New("lapse: the token has run out or was revoked")
-
 type Config struct {
 	BaseURL string // the API; defaults to https://api.lapse.hackclub.com
 	WebURL  string // the site, for links; defaults to https://lapse.hackclub.com
 	// Optional: a program key with timelapse:read and admin:read, so
 	// ForProject lists unlisted timelapses too.
 	ProgramKey string
-	// "Connect Lapse": a Lapse OAuth app's client, and where Lapse sends
-	// people back to (registered on the app). Without an ID and secret,
-	// connecting is off.
-	ClientID, ClientSecret, RedirectURL string
 }
 
 type Client struct {
 	baseURL, webURL string
 	programKey      string
-	clientID        string
-	clientSecret    string
-	redirectURL     string
 	http            *http.Client
 }
 
@@ -67,123 +54,8 @@ func New(cfg Config) *Client {
 		baseURL:    strings.TrimRight(cmp.Or(cfg.BaseURL, "https://api.lapse.hackclub.com"), "/"),
 		webURL:     strings.TrimRight(cmp.Or(cfg.WebURL, "https://lapse.hackclub.com"), "/"),
 		programKey: strings.TrimSpace(cfg.ProgramKey),
-		clientID:   cfg.ClientID, clientSecret: cfg.ClientSecret, redirectURL: cfg.RedirectURL,
-		http: &http.Client{Timeout: 15 * time.Second},
+		http:       &http.Client{Timeout: 15 * time.Second},
 	}
-}
-
-// CanConnect says whether people can connect their Lapse accounts: whether
-// there's an OAuth app.
-func (c *Client) CanConnect() bool {
-	return c.clientID != "" && c.clientSecret != "" && c.redirectURL != ""
-}
-
-// Scopes is what connecting asks for: who they are, and their timelapses.
-const Scopes = "user:read timelapse:read"
-
-// AuthorizeURL is Lapse's page for approving Crossroads, with PKCE: the
-// verifier goes back in Exchange. extra is added to the query (dev mode's
-// fake reads who's connecting from it).
-func (c *Client) AuthorizeURL(state, verifier string, extra url.Values) string {
-	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{
-		"client_id": {c.clientID}, "redirect_uri": {c.redirectURL}, "response_type": {"code"}, "scope": {Scopes},
-		"state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-	}
-	for k, v := range extra {
-		q[k] = v
-	}
-	return c.baseURL + "/api/auth/authorize?" + q.Encode()
-}
-
-// Token is an access token from connecting.
-type Token struct {
-	AccessToken string
-	ExpiresAt   time.Time
-}
-
-// Exchange trades the code Lapse sent back for an access token.
-func (c *Client) Exchange(ctx context.Context, code, verifier string) (Token, error) {
-	form := url.Values{
-		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.redirectURL},
-		"client_id": {c.clientID}, "client_secret": {c.clientSecret}, "code_verifier": {verifier},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/auth/token", strings.NewReader(form.Encode()))
-	if err != nil {
-		return Token{}, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Token{}, fmt.Errorf("lapse: %w", err)
-	}
-	defer resp.Body.Close()
-	// Not in Lapse's {ok, data} envelope: OAuth's own shape.
-	var body struct {
-		AccessToken string  `json:"access_token"`
-		ExpiresIn   float64 `json:"expires_in"`
-		Message     string  `json:"message"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil || resp.StatusCode != http.StatusOK || body.AccessToken == "" {
-		return Token{}, fmt.Errorf("lapse: exchanging the code answered %s %s", resp.Status, body.Message)
-	}
-	expires := time.Now().Add(time.Duration(body.ExpiresIn) * time.Second)
-	if body.ExpiresIn <= 0 {
-		expires = time.Now().Add(30 * 24 * time.Hour)
-	}
-	return Token{AccessToken: body.AccessToken, ExpiresAt: expires}, nil
-}
-
-// Me is the Lapse account a token is for.
-type Me struct {
-	ID, Handle string
-}
-
-// Myself returns whose token it is.
-func (c *Client) Myself(ctx context.Context, token string) (Me, error) {
-	var data struct {
-		User *struct {
-			ID     string `json:"id"`
-			Handle string `json:"handle"`
-		} `json:"user"`
-	}
-	if err := c.call(ctx, "/api/user/myself", nil, token, &data); err != nil {
-		return Me{}, err
-	}
-	if data.User == nil {
-		return Me{}, ErrUnauthorized
-	}
-	return Me{ID: data.User.ID, Handle: data.User.Handle}, nil
-}
-
-// MyTimelapses returns every timelapse the token's owner has published,
-// public and unlisted, newest first, with the Hackatime project each is on.
-func (c *Client) MyTimelapses(ctx context.Context, token string) ([]Timelapse, error) {
-	var out []Timelapse
-	cursor := ""
-	// 2,000 is far more than anyone records in an event.
-	for range 20 {
-		q := url.Values{"limit": {"100"}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var data struct {
-			Timelapses []timelapseJSON `json:"timelapses"`
-			NextCursor *string         `json:"nextCursor"`
-		}
-		if err := c.call(ctx, "/api/timelapse/myPublishedTimelapses", q, token, &data); err != nil {
-			return nil, err
-		}
-		for _, t := range data.Timelapses {
-			out = append(out, t.timelapse())
-		}
-		if data.NextCursor == nil || *data.NextCursor == "" {
-			break
-		}
-		cursor = *data.NextCursor
-	}
-	return out, nil
 }
 
 // ListsUnlisted says whether ForProject finds unlisted timelapses as well
@@ -206,9 +78,6 @@ type Timelapse struct {
 	// Set when Lapse's staff withheld it, with what to show instead.
 	Blocker string
 	Owner   Owner
-	// The Hackatime project it's on. Only Lapse's answers to its owner
-	// (MyTimelapses) say; empty otherwise, or if it isn't on one.
-	HackatimeProject string
 }
 
 type Owner struct {
@@ -300,9 +169,6 @@ type timelapseJSON struct {
 		HackatimeID *string `json:"hackatimeId"`
 		SlackID     *string `json:"slackId"`
 	} `json:"owner"`
-	Private *struct {
-		HackatimeProject *string `json:"hackatimeProject"`
-	} `json:"private"`
 }
 
 func (t timelapseJSON) timelapse() Timelapse {
@@ -323,12 +189,6 @@ func (t timelapseJSON) timelapse() Timelapse {
 			HackatimeID: deref(t.Owner.HackatimeID),
 			SlackID:     deref(t.Owner.SlackID),
 		},
-		HackatimeProject: func() string {
-			if t.Private == nil {
-				return ""
-			}
-			return deref(t.Private.HackatimeProject)
-		}(),
 	}
 }
 
@@ -342,19 +202,13 @@ func deref(s *string) string {
 // get calls a Lapse procedure and unwraps its {ok, data} envelope into out,
 // with the program key if there is one.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	return c.call(ctx, path, query, c.programKey, out)
-}
-
-// call is get as whoever token is: someone who connected, the program key,
-// or nobody ("").
-func (c *Client) call(ctx context.Context, path string, query url.Values, token string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path+"?"+query.Encode(), nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if c.programKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.programKey)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -371,14 +225,8 @@ func (c *Client) call(ctx context.Context, path string, query url.Values, token 
 		Error   string          `json:"error"`
 		Message string          `json:"message"`
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return ErrUnauthorized
-	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return fmt.Errorf("lapse: %s answered %d, not JSON", path, resp.StatusCode)
-	}
-	if !envelope.OK && (envelope.Error == "EXPIRED" || envelope.Error == "UNAUTHORIZED") {
-		return ErrUnauthorized
 	}
 	if !envelope.OK {
 		if envelope.Error == "NOT_FOUND" || resp.StatusCode == http.StatusNotFound {

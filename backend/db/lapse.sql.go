@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 )
 
 const addProjectTimelapse = `-- name: AddProjectTimelapse :execrows
@@ -30,93 +29,8 @@ func (q *Queries) AddProjectTimelapse(ctx context.Context, arg AddProjectTimelap
 	return result.RowsAffected(), nil
 }
 
-const addSyncedTimelapse = `-- name: AddSyncedTimelapse :execrows
-insert into project_timelapses (lapse_id, project_id, user_id, source) values ($1, $2, $3, 'lapse_sync')
-on conflict (lapse_id) do nothing
-`
-
-type AddSyncedTimelapseParams struct {
-	LapseID   string
-	ProjectID int64
-	UserID    int64
-}
-
-// A timelapse the Lapse sync found on the project's Hackatime projects.
-// Nothing happens if it's already linked, to this project or another.
-func (q *Queries) AddSyncedTimelapse(ctx context.Context, arg AddSyncedTimelapseParams) (int64, error) {
-	result, err := q.db.Exec(ctx, addSyncedTimelapse, arg.LapseID, arg.ProjectID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const countProjectTimelapses = `-- name: CountProjectTimelapses :one
-select count(*) from project_timelapses where project_id = $1
-`
-
-func (q *Queries) CountProjectTimelapses(ctx context.Context, projectID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countProjectTimelapses, projectID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countShipsForUser = `-- name: CountShipsForUser :one
-select count(*) from submissions join projects on projects.id = submissions.project_id where projects.user_id = $1
-`
-
-// How many times the person has shipped, across their projects.
-func (q *Queries) CountShipsForUser(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countShipsForUser, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const deleteLapseConnection = `-- name: DeleteLapseConnection :execrows
-delete from lapse_connections where user_id = $1
-`
-
-func (q *Queries) DeleteLapseConnection(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteLapseConnection, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const expireLapseConnection = `-- name: ExpireLapseConnection :exec
-update lapse_connections set access_token = null where user_id = $1
-`
-
-// Lapse stopped taking the token: the links it made stay.
-func (q *Queries) ExpireLapseConnection(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, expireLapseConnection, userID)
-	return err
-}
-
-const getLapseConnection = `-- name: GetLapseConnection :one
-select user_id, lapse_user_id, lapse_handle, access_token, expires_at, connected_at, synced_at from lapse_connections where user_id = $1
-`
-
-func (q *Queries) GetLapseConnection(ctx context.Context, userID int64) (LapseConnection, error) {
-	row := q.db.QueryRow(ctx, getLapseConnection, userID)
-	var i LapseConnection
-	err := row.Scan(
-		&i.UserID,
-		&i.LapseUserID,
-		&i.LapseHandle,
-		&i.AccessToken,
-		&i.ExpiresAt,
-		&i.ConnectedAt,
-		&i.SyncedAt,
-	)
-	return i, err
-}
-
 const getProjectTimelapse = `-- name: GetProjectTimelapse :one
-select lapse_id, project_id, user_id, created_at, source from project_timelapses where lapse_id = $1
+select lapse_id, project_id, user_id, created_at from project_timelapses where lapse_id = $1
 `
 
 func (q *Queries) GetProjectTimelapse(ctx context.Context, lapseID string) (ProjectTimelapse, error) {
@@ -127,77 +41,13 @@ func (q *Queries) GetProjectTimelapse(ctx context.Context, lapseID string) (Proj
 		&i.ProjectID,
 		&i.UserID,
 		&i.CreatedAt,
-		&i.Source,
 	)
 	return i, err
 }
 
-const hasHardwareShipInReview = `-- name: HasHardwareShipInReview :one
-select exists (
-    select 1 from submissions join projects on projects.id = submissions.project_id
-    where projects.user_id = $1 and projects.hardware
-      and submissions.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
-)
-`
-
-// Whether a hardware project of theirs has a ship waiting in the review queue.
-func (q *Queries) HasHardwareShipInReview(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, hasHardwareShipInReview, userID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasShipInReview = `-- name: HasShipInReview :one
-select exists (
-    select 1 from submissions join projects on projects.id = submissions.project_id
-    where projects.user_id = $1 and submissions.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
-)
-`
-
-// Whether any of the person's projects has a ship waiting in the review queue.
-func (q *Queries) HasShipInReview(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, hasShipInReview, userID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const listLapseSyncProjects = `-- name: ListLapseSyncProjects :many
-select projects.id, project_hackatime_projects.hackatime_project
-from projects join project_hackatime_projects on project_hackatime_projects.project_id = projects.id
-where projects.user_id = $1
-`
-
-type ListLapseSyncProjectsRow struct {
-	ID               int64
-	HackatimeProject string
-}
-
-// The person's projects with their Hackatime projects, to match timelapses to.
-func (q *Queries) ListLapseSyncProjects(ctx context.Context, userID int64) ([]ListLapseSyncProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listLapseSyncProjects, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListLapseSyncProjectsRow
-	for rows.Next() {
-		var i ListLapseSyncProjectsRow
-		if err := rows.Scan(&i.ID, &i.HackatimeProject); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProjectTimelapses = `-- name: ListProjectTimelapses :many
 
-select lapse_id, project_id, user_id, created_at, source from project_timelapses where project_id = $1 order by created_at, lapse_id
+select lapse_id, project_id, user_id, created_at from project_timelapses where project_id = $1 order by created_at, lapse_id
 `
 
 // Lapse timelapses linked to projects (api/lapse.go).
@@ -215,7 +65,6 @@ func (q *Queries) ListProjectTimelapses(ctx context.Context, projectID int64) ([
 			&i.ProjectID,
 			&i.UserID,
 			&i.CreatedAt,
-			&i.Source,
 		); err != nil {
 			return nil, err
 		}
@@ -242,50 +91,4 @@ func (q *Queries) RemoveProjectTimelapse(ctx context.Context, arg RemoveProjectT
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const setLapseSynced = `-- name: SetLapseSynced :exec
-update lapse_connections set synced_at = now() where user_id = $1
-`
-
-func (q *Queries) SetLapseSynced(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, setLapseSynced, userID)
-	return err
-}
-
-const upsertLapseConnection = `-- name: UpsertLapseConnection :one
-insert into lapse_connections (user_id, lapse_user_id, lapse_handle, access_token, expires_at, connected_at, synced_at)
-values ($1, $2, $3, $4, $5, now(), null)
-on conflict (user_id) do update set lapse_user_id = excluded.lapse_user_id, lapse_handle = excluded.lapse_handle,
-    access_token = excluded.access_token, expires_at = excluded.expires_at, connected_at = now()
-returning user_id, lapse_user_id, lapse_handle, access_token, expires_at, connected_at, synced_at
-`
-
-type UpsertLapseConnectionParams struct {
-	UserID      int64
-	LapseUserID string
-	LapseHandle string
-	AccessToken []byte
-	ExpiresAt   *time.Time
-}
-
-func (q *Queries) UpsertLapseConnection(ctx context.Context, arg UpsertLapseConnectionParams) (LapseConnection, error) {
-	row := q.db.QueryRow(ctx, upsertLapseConnection,
-		arg.UserID,
-		arg.LapseUserID,
-		arg.LapseHandle,
-		arg.AccessToken,
-		arg.ExpiresAt,
-	)
-	var i LapseConnection
-	err := row.Scan(
-		&i.UserID,
-		&i.LapseUserID,
-		&i.LapseHandle,
-		&i.AccessToken,
-		&i.ExpiresAt,
-		&i.ConnectedAt,
-		&i.SyncedAt,
-	)
-	return i, err
 }

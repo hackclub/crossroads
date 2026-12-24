@@ -73,6 +73,7 @@
 		hours: 'Hours',
 		feedback: 'Feedback for them',
 		notes: 'Justification / notes',
+		'reviewer-feedback': 'Feedback for the reviewer (HQ)',
 		'technical-features': 'Technical features',
 		'deflation-reason': 'Why deflated',
 		'override-reason': 'Why over Hackatime',
@@ -93,7 +94,7 @@
 		emporium: 'Let into the Emporium',
 		'hardware-bank.claim': 'Claim the hardware bank'
 	};
-	const QUEUE_TABS = { review: 'first review queue', hardware: 'hardware queue', fraud: 'fraud check queue', hq: 'HQ sign-off queue', past: 'past reviews', rejected: 'rejected',
+	const QUEUE_TABS = { feedback: 'review feedback', review: 'first review queue', hardware: 'hardware queue', fraud: 'fraud check queue', hq: 'HQ sign-off queue', past: 'past reviews', rejected: 'rejected',
 		checks: 'hard reject check', prereviews: 'pre-reviews', stats: 'review stats', pay: 'compensation' };
 	const ADMIN_TABS = { reviewers: 'review stats', usage: 'review stats', review: 'review settings', blocked: "can't ship again", stamps: 'special stamp types',
 		boxes: 'box types', shop: 'shop items', pay: 'reviewer pay', audit: 'audit log' };

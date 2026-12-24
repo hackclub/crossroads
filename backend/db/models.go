@@ -143,6 +143,8 @@ const (
 	ProjectDmKindReopened        ProjectDmKind = "reopened"
 	ProjectDmKindResubmitAllowed ProjectDmKind = "resubmit_allowed"
 	ProjectDmKindWelcome         ProjectDmKind = "welcome"
+	ProjectDmKindReviewFeedback  ProjectDmKind = "review_feedback"
+	ProjectDmKindReviewSentBack  ProjectDmKind = "review_sent_back"
 )
 
 func (e *ProjectDmKind) Scan(src interface{}) error {
@@ -186,7 +188,9 @@ func (e ProjectDmKind) Valid() bool {
 		ProjectDmKindRejected,
 		ProjectDmKindReopened,
 		ProjectDmKindResubmitAllowed,
-		ProjectDmKindWelcome:
+		ProjectDmKindWelcome,
+		ProjectDmKindReviewFeedback,
+		ProjectDmKindReviewSentBack:
 		return true
 	}
 	return false
@@ -199,6 +203,8 @@ func AllProjectDmKindValues() []ProjectDmKind {
 		ProjectDmKindReopened,
 		ProjectDmKindResubmitAllowed,
 		ProjectDmKindWelcome,
+		ProjectDmKindReviewFeedback,
+		ProjectDmKindReviewSentBack,
 	}
 }
 
@@ -911,16 +917,6 @@ type HcbSetting struct {
 	UpdatedAt         time.Time
 }
 
-type LapseConnection struct {
-	UserID      int64
-	LapseUserID string
-	LapseHandle string
-	AccessToken []byte
-	ExpiresAt   *time.Time
-	ConnectedAt time.Time
-	SyncedAt    *time.Time
-}
-
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -1026,7 +1022,6 @@ type ProjectTimelapse struct {
 	ProjectID int64
 	UserID    int64
 	CreatedAt time.Time
-	Source    string
 }
 
 type ReviewBonus struct {
@@ -1048,6 +1043,19 @@ type ReviewCrunchPeriod struct {
 	CentsPerReview   int32
 	CreatedBy        *int64
 	CreatedAt        time.Time
+}
+
+type ReviewFeedback struct {
+	ID                int64
+	ShipEventID       int64
+	SubmissionID      int64
+	ReviewerID        int64
+	Feedback          string
+	TechnicalFeatures *string
+	Justification     *string
+	MakerFeedback     *string
+	CreatedAt         time.Time
+	SeenAt            *time.Time
 }
 
 type ReviewInvoice struct {
@@ -1370,4 +1378,6 @@ type User struct {
 	Corkboard              []byte
 	ProfilePublicAt        *time.Time
 	CanHardwareFraudReview bool
+	FeedbackDmsEnabled     bool
+	SentBackDmsEnabled     bool
 }

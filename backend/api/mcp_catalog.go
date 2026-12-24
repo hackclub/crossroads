@@ -97,6 +97,7 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/assistant-actions/{actionID}":          {why: "approving what an assistant asked is for its owner, on the site; get_assistant_action is the assistant's view"},
 	"POST /api/assistant-actions/{actionID}/approve": {why: "approving what an assistant asked is for its owner, on the site"},
 	"POST /api/assistant-actions/{actionID}/decline": {why: "deciding what an assistant asked is for its owner, on the site"},
+	"POST /api/review/feedback/seen":                 {why: "it means the reviewer has read it themselves, on the site"},
 	"GET /api/me":                                    {why: handWritten + " (whoami)"},
 	"GET /api/hackatime/projects":                    {why: handWritten},
 	"GET /api/projects":                              {why: handWritten},
@@ -116,11 +117,6 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/admin/hcb/connect":                     {why: browserOnly + ": connecting HCB is a sign-in on HCB's site"},
 	"GET /api/admin/hcb/callback":                    {why: browserOnly + ": where HCB sends the browser back"},
 	"DELETE /api/admin/hcb/connection":               {why: browserOnly + ": connecting and disconnecting HCB stays with a person on the site"},
-	"GET /api/lapse":                                 {why: uiBookkeeping + ": the Lapse prompt and Settings read it"},
-	"GET /api/lapse/connect":                         {why: browserOnly + ": connecting Lapse is a sign-in on Lapse's site"},
-	"GET /api/lapse/callback":                        {why: browserOnly + ": where Lapse sends the browser back"},
-	"POST /api/lapse/sync":                           {why: browserOnly + ": Settings' check for new timelapses; shipping syncs by itself"},
-	"DELETE /api/lapse/connection":                   {why: browserOnly + ": connecting and disconnecting Lapse stays with the person on the site"},
 
 	// Projects, past what mcp.go's tools do.
 	"DELETE /api/projects/{projectID}": {why: "deleting a project stays on the site: a token made for editing projects shouldn't be able to"},
@@ -151,7 +147,7 @@ var mcpCatalog = map[string]mcpEntry{
 
 	// The participant's account: changing it.
 	"PATCH /api/me": {tool: "update_my_settings", scope: auth.ScopeAccountWrite,
-		desc: "Changes the participant's display name (null goes back to their Hack Club name), whether the Slack bot DMs them about their projects (dms_enabled), and whether they ride the landing page's trains (on_landing_page). Fields left out don't change."},
+		desc: "Changes the participant's display name (null goes back to their Hack Club name), whether the Slack bot DMs them about their projects (dms_enabled), about HQ's feedback on their reviews (feedback_dms_enabled) and about reviews sent back for them to change (sent_back_dms_enabled), and whether they ride the landing page's trains (on_landing_page). Fields left out don't change."},
 	"PUT /api/me/profile-box": {tool: "set_profile_box", scope: auth.ScopeAccountWrite,
 		desc: "Sets the box on the participant's public profile, as HTML (it's sanitized). \"\" clears it. Everyone signed in can see it."},
 	"PUT /api/me/corkboard": {tool: "set_corkboard", scope: auth.ScopeAccountWrite,
@@ -201,6 +197,7 @@ var mcpCatalog = map[string]mcpEntry{
 		desc:   "Everything about one ship for reviewing it: the project and its earlier ships, the timeline, who made it, Hackatime now, the automatic checks, and who holds the claim.",
 		fields: map[string]map[string]any{"evidence": {"enum": []string{"0", "1"}, "description": "\"0\" skips the slow automatic checks."}}},
 	"GET /api/review/hard-rejects":                      {tool: "review_list_hard_reject_checks", scope: auth.ScopeReviewRead, desc: "For HQ and admins: the hard rejects waiting for a check, oldest first."},
+	"GET /api/review/feedback":                          {tool: "review_list_feedback", scope: auth.ScopeReviewRead, desc: "HQ's feedback on the reviewer's own reviews, latest first, with the review each is about. seen is false for what they haven't opened on the site yet."},
 	"GET /api/review/compensation":                      {tool: "review_get_my_pay", scope: auth.ScopeReviewRead, desc: "The reviewer's own pay: trial progress, what they're owed, and their invoices."},
 	"GET /api/review/compensation/invoices/{invoiceID}": {tool: "review_get_invoice", scope: auth.ScopeReviewRead, desc: "One of the reviewer's invoices and its lines."},
 	"GET /api/review/past": {tool: "review_list_past", scope: auth.ScopeReviewRead, desc: "Decided ships, latest first (at most 200): the reviewer's own, or (HQ and admins) everyone's.",
@@ -216,7 +213,7 @@ var mcpCatalog = map[string]mcpEntry{
 		desc:   "Claims the next ship in a queue for the reviewer, for 30 minutes, and says which. Nothing left answers no content.",
 		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hardware_fraud", "hq"}}}},
 	"POST /api/review/submissions/{submissionID}": {tool: "review_decide", scope: auth.ScopeReviewWrite, confirm: true, required: []string{"action", "stage"},
-		desc:   "Records the reviewer's decision on a ship they've claimed. The reviewer decides, having tried the project themselves: never decide for them, and never approve hours they haven't checked. stage is the ship's current status, from review_get_ship. A rejection needs feedback, written for the maker.",
+		desc:   "Records the reviewer's decision on a ship they've claimed. The reviewer decides, having tried the project themselves: never decide for them, and never approve hours they haven't checked. stage is the ship's current status, from review_get_ship. A rejection needs feedback, written for the maker. reviewer_feedback is HQ's, for the reviewer who approved the ship, when signing off or rejecting at awaiting_hq.",
 		fields: map[string]map[string]any{"action": {"enum": []string{"approve", "reject", "send_back", "fraud_check"}}}},
 	"POST /api/review/submissions/{submissionID}/claim":   {tool: "review_claim_ship", scope: auth.ScopeReviewWrite, desc: "Claims a ship for the reviewer for 30 minutes, or renews their claim."},
 	"DELETE /api/review/submissions/{submissionID}/claim": {tool: "review_release_claim", scope: auth.ScopeReviewWrite, desc: "Lets go of a claimed ship."},
