@@ -46,6 +46,9 @@
 			savingName = false;
 		}
 	}
+	// The logo spins once around for each click, on top of going Home.
+	let turns = $state(0);
+
 	const active = (href) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 
 	// Their own pages (profile, orders, settings, and admin/review for staff)
@@ -82,7 +85,7 @@
 <header class="topbar" data-press style="background-image: url({film})">
 	<div class="window w-left">
 		<!-- The logo and the name both go to Home when signed in, else the landing page. -->
-		<a class="brand-logo" href={session.me ? '/home' : '/'}><img src={logo} alt="Crossroads home" width="60" height="60" /></a>
+		<a class="brand-logo" href={session.me ? '/home' : '/'} onclick={() => turns++}><img src={logo} alt="Crossroads home" width="60" height="60" style:rotate="{turns * 360}deg" /></a>
 		<a class="brand" href={session.me ? '/home' : '/'}>Crossroads</a>
 	</div>
 	<nav class="window w-mid" aria-label="Main">
@@ -139,6 +142,17 @@
 </dialog>
 
 <style>
+	/* A click's spin eases in, goes about 8 degrees past, then settles back.
+	   Pointing at it tips it back a little; that's transform, not rotate, so
+	   the two can run at once. */
+	.brand-logo img { transition: rotate 0.6s cubic-bezier(0.3, 0, 0.25, 1.2), transform 0.25s ease-out; }
+	@media (hover: hover) {
+		.brand-logo:hover img { transform: rotate(-12deg); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.brand-logo img { transition: none; }
+		.brand-logo:hover img { transform: none; }
+	}
 	/* The name reads as the name, not a link, until you point at it. */
 	.topbar .who .name-btn {
 		padding: 0;
