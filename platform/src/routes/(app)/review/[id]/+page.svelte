@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from '#lib/api.js';
 	import { session, isAdmin } from '#lib/session.svelte.js';
-	import { hours, date, slackProfile } from '#lib/format.js';
+	import { hours, clock, cutSeconds, date, slackProfile } from '#lib/format.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
 	import LegalName from '#lib/review/LegalName.svelte';
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText, legalName } from '#lib/review.js';
@@ -70,6 +70,43 @@
 	// a stage approved fewer hours than came in.
 	let technicalFeatures = $state('');
 	let deflationReason = $state('');
+	// Time cut while watching the timelapses (LapsePanel): stretches of them in
+	// real time, taken off the hours as they're made and added to why the
+	// hours were deflated. Kept in this browser for the ship at this stage
+	// until the decision goes in, so a reload doesn't lose them.
+	let lapseCuts = $state([]);
+	const cutsKey = (ship, at) => `crossroads.lapse-cuts.${ship}.${at}`;
+	const cutLength = (list) => list.reduce((n, c) => n + cutSeconds(c), 0);
+	function storedCuts(ship, at) {
+		try {
+			const list = JSON.parse(localStorage.getItem(cutsKey(ship, at)) ?? '[]');
+			return Array.isArray(list) ? list : [];
+		} catch {
+			return [];
+		}
+	}
+	function setLapseCuts(next) {
+		const change = cutLength(next) - cutLength(lapseCuts);
+		lapseCuts = next;
+		try {
+			if (next.length) localStorage.setItem(cutsKey(sub.id, stage), JSON.stringify(next));
+			else localStorage.removeItem(cutsKey(sub.id, stage));
+		} catch {
+			// Private browsing: they last until the page closes.
+		}
+		if (change) approvedHours = toHours(Math.max(0, askedSeconds - change));
+	}
+	// The cuts as they go into the deflation reason.
+	const lapseCutText = $derived(
+		lapseCuts.length
+			? 'Cut while watching the timelapses: ' +
+					[...lapseCuts]
+						.sort((x, y) => x.name.localeCompare(y.name) || (x.estimate ? 1 : 0) - (y.estimate ? 1 : 0) || x.from - y.from)
+						.map((c) => `"${c.name}" ${c.estimate ? 'overall' : `${clock(c.from)}–${clock(c.to)}`} (${clock(cutSeconds(c))}${c.reason ? `, ${c.reason}` : ''})`)
+						.join('; ') +
+					'.'
+			: ''
+	);
 	// HQ: changing the first review as it signs off.
 	let editing = $state(false);
 	let editFeatures = $state('');
@@ -194,6 +231,9 @@
 					deflationReason = before.deflation_reason ?? '';
 				}
 			}
+			// Cuts made while watching, before a reload, come off again.
+			lapseCuts = storedCuts(core.submission.id, core.stage);
+			if (lapseCuts.length) approvedHours = toHours(Math.max(0, fromHours(approvedHours, start) - cutLength(lapseCuts)));
 		} catch (e) {
 			if (asked === id) error = e.message;
 		}
@@ -224,6 +264,7 @@
 		feedback = notes = reviewerFeedback = '';
 		sendToFraud = true;
 		overrideReason = technicalFeatures = deflationReason = '';
+		lapseCuts = [];
 		editing = false;
 		prefilled = null;
 		tab = 'checks';
@@ -371,7 +412,8 @@
 				formError = 'Say which technical features account for these hours.';
 				return;
 			}
-			if (deflatedBy > 0 && !deflationReason.trim()) {
+			const reason = [deflationReason.trim(), lapseCutText].filter(Boolean).join('\n');
+			if (deflatedBy > 0 && !reason) {
 				formError = `Say why you're cutting ${cutText(deflatedBy)}.`;
 				return;
 			}
@@ -387,7 +429,7 @@
 			if (cut > 0 && !confirm(`You're approving ${hours(body.approved_seconds)} of ${hours(before)}. The ${hours(cut)} you cut can't be shipped again. Go ahead?`)) return;
 			if (stage === 'review' && sendToFraud) body.send_to_fraud = true;
 			if (stage === 'review') body.technical_features = technicalFeatures.trim();
-			if (deflatedBy > 0) body.deflation_reason = deflationReason.trim();
+			if (deflatedBy > 0) body.deflation_reason = reason;
 			if (stage === 'hq' && editing) {
 				if (!editFeatures.trim()) {
 					formError = 'The technical features can\'t be empty: they go to the Unified YSWS DB.';
@@ -401,6 +443,11 @@
 		try {
 			result = await api('POST', `/review/submissions/${sub.id}`, body);
 			result.stage = stage;
+			if (action === 'approve' || action === 'reject' || action === 'hard_reject') {
+				try {
+					localStorage.removeItem(cutsKey(sub.id, stage));
+				} catch {}
+			}
 			feedback = notes = reviewerFeedback = technicalFeatures = deflationReason = '';
 			editing = false;
 			await load();
@@ -808,7 +855,7 @@
 						{#if waiting}
 							<p class="muted" role="status">Asking Lapse for their timelapses…</p>
 						{:else}
-							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} />
+							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide ? lapseCuts : null} oncuts={setLapseCuts} />
 						{/if}
 					</div>
 				{:else}
@@ -943,8 +990,9 @@
 									{#if deflatedBy > 0}
 										<label class="field grow">
 											<span>Why deflated?</span>
-											<textarea bind:value={deflationReason} data-track="deflation-reason" required placeholder="For example: about 2 hours were a tutorial followed line by line."></textarea>
-											<small>Required. Reviewers only; goes to the Unified YSWS DB.</small>
+											<textarea bind:value={deflationReason} data-track="deflation-reason" required={!lapseCutText} placeholder={lapseCutText ? 'Anything to add to the Lapse cuts below.' : 'For example: about 2 hours were a tutorial followed line by line.'}></textarea>
+											{#if lapseCutText}<small class="pre">{lapseCutText}</small>{/if}
+											<small>{lapseCutText ? 'Your Lapse cuts go in with it, as above.' : 'Required.'} Reviewers only; goes to the Unified YSWS DB.</small>
 										</label>
 									{/if}
 									{#if canOverride}
