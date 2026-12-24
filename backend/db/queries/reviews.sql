@@ -324,7 +324,8 @@ update review_settings set
     fraud_check_everything = $1,
     large_ship_seconds = $2,
     long_day_seconds = $3,
-    prereviews_for_reviewers = $4
+    prereviews_for_reviewers = $4,
+    auto_uphold_hard_rejects = $5
 returning *;
 
 -- name: SetReviewerNote :one

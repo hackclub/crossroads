@@ -2,11 +2,15 @@
 	// A ship's Lapse timelapses: the public ones on its Hackatime projects,
 	// and the ones its maker linked (unlisted ones too). Their time is already
 	// in Hackatime when they were published onto a Hackatime project, so it's
-	// evidence for the hours, never extra hours.
-	import { hours, date } from '#lib/format.js';
+	// evidence for the hours, never extra hours. Time that wasn't real work
+	// can be cut while watching (cuts, oncuts: see LapsePlayer); null cuts
+	// for those who can't decide the ship.
+	import { hours, date, clock, cutSeconds } from '#lib/format.js';
 	import LapsePlayer from './LapsePlayer.svelte';
 
-	let { lapse, submission, checks, hardware } = $props();
+	let { lapse, submission, checks, hardware, cuts = null, oncuts } = $props();
+	const cutOf = (id) => (cuts ?? []).filter((c) => c.lapse_id === id).reduce((n, c) => n + cutSeconds(c), 0);
+	const cutTotal = $derived((cuts ?? []).reduce((n, c) => n + cutSeconds(c), 0));
 	const lapseChecks = $derived((checks ?? []).filter((c) => c.id.startsWith('lapse_')));
 	const current = $derived((lapse?.timelapses ?? []).filter((t) => !t.earlier));
 	const earlier = $derived((lapse?.timelapses ?? []).filter((t) => t.earlier));
@@ -30,6 +34,7 @@
 		<div class="tile"><span class="label">Claimed by this ship</span><strong>{hours(submission.new_seconds)}</strong></div>
 		<div class="tile"><span class="label">Covered by video</span><strong>{Math.round(coverage * 100)}%</strong></div>
 		<div class="tile"><span class="label">Timelapses</span><strong>{current.length}</strong></div>
+		{#if cuts !== null}<div class="tile" class:cut={cutTotal > 0}><span class="label">Cut while watching</span><strong>{cutTotal ? clock(cutTotal) : 'none'}</strong></div>{/if}
 	</div>
 	{#if lapseChecks.length}
 		<ul class="status small">
@@ -44,6 +49,9 @@
 			Public and unlisted timelapses on the ship's Hackatime projects show here, and any the maker linked.
 		{:else}
 			Lapse only lists public timelapses on Hackatime projects; unlisted ones show here when the maker links them.
+		{/if}
+		{#if cuts !== null && current.length}
+			Time in them that wasn't real work (idle, a tutorial, another project) can be cut as you watch: it comes off the hours, and goes into why they were deflated.
 		{/if}
 	</p>
 
@@ -72,13 +80,14 @@
 									</span>
 								</span>
 								<span class="flags">
+									{#if cutOf(t.id)}<span class="tag">{clock(cutOf(t.id))} cut</span>{/if}
 									{#if t.blocker}<span class="tag">Withheld</span>{/if}
 									{#if !t.owner_matches}<span class="tag">Not theirs: {t.owner_handle}</span>{/if}
 								</span>
 							</button>
 							{#if open === t.id}
 								<div class="body">
-									<LapsePlayer timelapse={t} tracked list={all} onpick={(id) => (open = id)} />
+									<LapsePlayer timelapse={t} tracked list={all} onpick={(id) => (open = id)} {cuts} {oncuts} />
 									<a class="small" href={t.url} target="_blank" rel="noreferrer" data-track="lapse.open">Open on Lapse</a>
 								</div>
 							{/if}
@@ -94,6 +103,7 @@
 	.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 	.tile { display: flex; flex-direction: column; padding: 6px 12px; border-radius: 10px; background: var(--navy); }
 	.tile .label { font-size: 15px; color: var(--muted); }
+	.tile.cut strong { color: var(--danger); }
 	.tile strong { font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; }
 	.status, .lapses { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 	.status li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }

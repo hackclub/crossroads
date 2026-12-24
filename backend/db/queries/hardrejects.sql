@@ -30,6 +30,16 @@ left join users reviewer on reviewer.id = e.actor_id
 where c.verdict is null
 order by c.created_at, c.ship_event_id;
 
+-- name: ListOverdueHardRejects :many
+-- Held hard rejects nobody has checked since before older_than, the oldest
+-- first: they get agreed with by themselves.
+select c.submission_id from hard_reject_checks c
+join submissions on submissions.id = c.submission_id
+where c.verdict is null and c.held and submissions.status = 'reject_check'
+    and c.created_at < sqlc.arg(older_than)
+order by c.created_at, c.ship_event_id
+limit 50;
+
 -- name: CountWaitingHardRejects :one
 select count(*) from hard_reject_checks where verdict is null;
 

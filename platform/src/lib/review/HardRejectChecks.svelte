@@ -26,7 +26,8 @@
 <div class="stack">
 	<p class="small muted">
 		A reviewer's hard reject waits here until HQ or an admin checks it. Until then nothing happens to the project, and its maker sees it as
-		still in review.
+		still in review. If an admin has turned it on in the review settings, one nobody checks within 2 days is agreed with
+		automatically.
 	</p>
 	{#if error}<p class="callout warn small" role="alert">{error}</p>{/if}
 

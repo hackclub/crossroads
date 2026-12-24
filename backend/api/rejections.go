@@ -216,7 +216,7 @@ func (a *API) blockResubmit(ctx context.Context, viewer *db.User, project db.Pro
 	if hasPending(submissions) {
 		return problem(http.StatusConflict, "It has a ship in review. Hard-reject that ship instead.")
 	}
-	if _, err := forfeitStamps(ctx, q, project.ID, viewer.ID); err != nil {
+	if _, err := forfeitStamps(ctx, q, project.ID, &viewer.ID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -260,7 +260,7 @@ func (a *API) allowResubmit(ctx context.Context, viewer *db.User, project db.Pro
 
 // forfeitStamps takes back every ticket a hard-rejected project has earned,
 // as by, and returns how many. Its owner's row has to be locked.
-func forfeitStamps(ctx context.Context, q *db.Queries, projectID, by int64) (int64, error) {
+func forfeitStamps(ctx context.Context, q *db.Queries, projectID int64, by *int64) (int64, error) {
 	entries, err := q.ForfeitProjectStamps(ctx, db.ForfeitProjectStampsParams{ProjectID: projectID, CreatedBy: by})
 	return -ledgerTotal(entries), err
 }
