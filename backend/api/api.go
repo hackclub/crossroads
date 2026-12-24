@@ -144,9 +144,6 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Post("/assistant-actions/{actionID}/approve", a.approveAssistantAction)
 	r.Post("/assistant-actions/{actionID}/decline", a.declineAssistantAction)
 	r.Get("/community", a.community)
-	r.Get("/event-poll", a.eventPoll)
-	r.Put("/event-poll/vote", a.voteEventDate)
-	r.Delete("/event-poll/vote", a.retractEventDateVote)
 	if a.Uploads != nil {
 		r.Post("/uploads", a.Uploads.Upload)
 	}
@@ -246,7 +243,6 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/reviewer-stats", a.adminReviewerStats)
 		r.Get("/reviews", a.adminReviewLog)
 		r.Get("/usage", a.adminUsage)
-		r.Get("/event-poll", a.adminEventPoll)
 		r.Patch("/review-settings", a.adminUpdateReviewSettings)
 		r.Post("/users/{userID}/boxes", a.adminGrantBox)
 		r.Post("/users/{userID}/special-stamps", a.adminGrantSpecialStamp)

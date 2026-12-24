@@ -72,7 +72,6 @@ var (
 	confirmProperty = map[string]any{"type": "boolean", "const": true,
 		"description": "True only once the person has said yes to exactly this, in this conversation, after you showed them what it will do."}
 	hideField = map[string]any(nil)
-	csvHidden = map[string]map[string]any{"format": hideField}
 	dateRange = map[string]map[string]any{
 		"from":   {"type": "string", "format": "date", "description": "First day, YYYY-MM-DD (US Eastern). Leave out both for this week."},
 		"to":     {"type": "string", "format": "date", "description": "Last day, YYYY-MM-DD, included."},
@@ -132,7 +131,6 @@ var mcpCatalog = map[string]mcpEntry{
 
 	// The participant's account: reading.
 	"GET /api/community":         {tool: "get_community_goal", scope: auth.ScopeAccountRead, desc: "The community goal: hours everyone has shipped so far, toward the target."},
-	"GET /api/event-poll":        {tool: "get_event_poll", scope: auth.ScopeAccountRead, desc: "The event date poll: the dates, how many voted for each, and the participant's own vote."},
 	"GET /api/featured-projects": {tool: "list_featured_projects", scope: auth.ScopeAccountRead, desc: "The featured projects on the home page's train, in order."},
 	"GET /api/people":            {tool: "list_people", scope: auth.ScopeAccountRead, desc: "People with a public profile, most approved hours first.", fields: map[string]map[string]any{"q": {"description": "Part of a name to search for."}, "sort": {"description": "How to sort; leave out for most approved hours first."}}},
 	"GET /api/people/projects":   {tool: "list_public_projects", scope: auth.ScopeAccountRead, desc: "Everyone's public projects, most approved hours first.", fields: map[string]map[string]any{"q": {"description": "Part of a project name to search for."}, "sort": {"description": "How to sort; leave out for most approved hours first."}}},
@@ -154,10 +152,6 @@ var mcpCatalog = map[string]mcpEntry{
 		desc: "Replaces where the participant's special stamps are pinned on their profile's corkboard, drawn in order (last on top). Only their own stamps, each once."},
 	"POST /api/me/profile-public": {tool: "make_profile_public", scope: auth.ScopeAccountWrite, confirm: true,
 		desc: "Makes the participant's profile and projects public to everyone signed in. It can't be undone."},
-	"PUT /api/event-poll/vote": {tool: "vote_event_date", scope: auth.ScopeAccountWrite,
-		desc: "Sets or changes the participant's vote in the event date poll. Use a choice from get_event_poll."},
-	"DELETE /api/event-poll/vote": {tool: "retract_event_date_vote", scope: auth.ScopeAccountWrite,
-		desc: "Takes back the participant's vote in the event date poll."},
 	"POST /api/people/{userID}/report": {tool: "report_profile", scope: auth.ScopeAccountWrite, confirm: true, required: []string{"reason"},
 		desc: "Reports someone's profile to the organizers, with the reason."},
 	"PUT /api/people/{userID}/star": {tool: "star_profile", scope: auth.ScopeAccountWrite,
@@ -264,7 +258,6 @@ var mcpCatalog = map[string]mcpEntry{
 		fields: with(dateRange, map[string]map[string]any{"reviewer": {"type": "integer", "minimum": 1, "description": "Only this reviewer's, by user id."}})},
 	"GET /api/admin/usage": {tool: "admin_get_usage", scope: auth.ScopeAdminRead, desc: "How the review tools were used in a period, by person, and reviews by weekday and hour.",
 		fields: with(dateRange, map[string]map[string]any{"reviewer": {"type": "integer", "minimum": 1, "description": "Only this reviewer, by user id."}})},
-	"GET /api/admin/event-poll":          {tool: "admin_get_event_poll", scope: auth.ScopeAdminRead, desc: "Every event poll response with each person's logged and shipped hours.", fields: csvHidden},
 	"GET /api/admin/role-invites":        {tool: "admin_list_role_invites", scope: auth.ScopeAdminRead, desc: "Roles waiting for people who haven't signed in yet."},
 	"GET /api/admin/special-stamp-types": {tool: "admin_list_special_stamp_types", scope: auth.ScopeAdminRead, desc: "Every special stamp type, with supply, how many were issued, and claim codes."},
 	"GET /api/admin/box-types":           {tool: "admin_list_box_types", scope: auth.ScopeAdminRead, desc: "Every box type with its drop table."},

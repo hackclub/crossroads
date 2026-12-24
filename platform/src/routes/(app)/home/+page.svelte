@@ -9,7 +9,6 @@
 	import DerbyHorseshoe from '#lib/DerbyHorseshoe.svelte';
 	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
-	import { eventPoll, retractVote } from '#lib/eventpoll.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 
 	// Everything starts from what the last visit showed (null the first time),
@@ -56,23 +55,6 @@
 			.then(([b, s]) => ([boxes, specialStamps] = [b, s]))
 			.catch(() => {});
 	}
-
-	// Taking back their event date vote: the poll opens again above the
-	// train, so they're taken up to it.
-	let retracting = $state(false);
-	let pollError = $state('');
-	async function retract() {
-		retracting = true;
-		pollError = '';
-		try {
-			await retractVote();
-			scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-		} catch (e) {
-			pollError = e.message;
-		} finally {
-			retracting = false;
-		}
-	}
 </script>
 
 {#if projects && boxes}<BoxTakeover {boxes} stamps={specialStamps} {projects} onopened={reloadGifts} />{/if}
@@ -89,14 +71,6 @@
 	</Station>
 
 	<DerbyStatus {derby} />
-
-	{#if eventPoll.voted}
-		<p class="row small muted">
-			<span>You voted for the trip to leave on <strong>{eventPoll.voted.label}</strong>.</span>
-			{#if !eventPoll.closed}<button class="btn small" disabled={retracting} onclick={retract}>Retract my vote</button>{/if}
-			{#if pollError}<span class="poll-error" role="alert">{pollError}</span>{/if}
-		</p>
-	{/if}
 
 	{#if hackatimeError}
 		<section class="callout warn" role="alert">
@@ -152,7 +126,6 @@
 	.btn.car { background: var(--car-bg); color: #fff; border-radius: 12px; }
 	/* A project row's size with nothing in it yet. Still, not shimmering. */
 	.ghost { min-height: 110px; opacity: 0.45; }
-	.poll-error { color: var(--warn); }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	@media (max-width: 820px) {
 		.ghost { min-height: 102px; }
