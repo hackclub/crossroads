@@ -9,7 +9,6 @@
 	import LandingPagePrompt from '#lib/LandingPagePrompt.svelte';
 	import PublicProfilesPrompt from '#lib/PublicProfilesPrompt.svelte';
 	import RailTrain from '#lib/RailTrain.svelte';
-	import EventPoll from '#lib/EventPoll.svelte';
 	import { rail, STATIONS } from '#lib/rail.svelte.js';
 	import { getAhead } from '#lib/ahead.js';
 
@@ -51,10 +50,7 @@
 		<TopBar />
 		{#if session.me}
 			<!-- The train is the first thing on Home, Shop and Boxes, at the same
-			     place and size on each, so moving between them only slides it.
-			     On Home the departure-date poll opens above it, pushing it down;
-			     it stays mounted, folded, on the other two so it can animate. -->
-			{#if station}<EventPoll open={station === '/home'} />{/if}
+			     place and size on each, so moving between them only slides it. -->
 			{#if station}<RailTrain at={station} />{/if}
 			<main class="main">
 				{@render children()}

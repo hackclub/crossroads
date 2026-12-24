@@ -4,7 +4,7 @@
 	import { date, money } from '../format.js';
 	import { isSuperadmin } from '../session.svelte.js';
 
-	// Shop orders: everything but grants. The Orders tab's grants (Grants.svelte)
+	// Shop orders: everything but grants. Grants (Grants.svelte)
 	// shows grant orders with this and grants, telling it when they change.
 	let { grants = false, onchange = () => {} } = $props();
 
