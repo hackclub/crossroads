@@ -73,7 +73,7 @@ func prereviewInstructions(script bool) string {
 
 `)
 	if script {
-		b.WriteString(`The project's repository is cloned in the current working directory. Read the code, the assets, the README and the git history (git log, git shortlog, git show). Skip generated or vendored directories (node_modules, build output, third-party libraries) and say so if most of the repo is one of those. Don't fetch anything from the internet. The details the site has about the ship are below the instructions.
+		b.WriteString(`The project's repository is cloned for you; where it is comes after these instructions. Read the code, the assets, the README and the git history. Skip generated or vendored directories (node_modules, build output, third-party libraries) and say so if most of the repo is one of those. Don't fetch anything from the internet. The details the site has about the ship are below the instructions.
 
 `)
 	} else {
@@ -105,7 +105,7 @@ Write in a reviewer's register: lowercase, short, concrete. Say what you saw, no
 	if script {
 		b.WriteString(`## Answer
 
-Answer with ONLY one JSON object with these keys, no prose and no code fence:
+Answer with one JSON object with these keys:
 {"summary": "", "scale": "", "features": [], "ai_usage": {"level": "none", "evidence": []}, "readme": "", "demo": "", "contributions": [{"name": "", "commits": 0, "areas": ""}], "notes": []}
 `)
 	} else {
