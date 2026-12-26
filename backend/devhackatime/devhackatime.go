@@ -100,12 +100,22 @@ func (f *Fake) save() {
 	}
 }
 
+// NoAccount starts the Slack IDs of test users who haven't set Hackatime up
+// (devhca makes them): they've no account until time is added for them.
+const NoAccount = "UDEMONOHT"
+
+func (f *Fake) missing(slackID string) bool {
+	return strings.HasPrefix(slackID, NoAccount) && len(f.time[slackID]) == 0
+}
+
 func (f *Fake) projects(slackID string) map[string]int {
 	p, ok := f.time[slackID]
 	if !ok {
 		p = map[string]int{}
-		for name, s := range starter {
-			p[name] = s
+		if !strings.HasPrefix(slackID, NoAccount) {
+			for name, s := range starter {
+				p[name] = s
+			}
 		}
 		f.time[slackID] = p
 	}
@@ -132,6 +142,10 @@ func (f *Fake) stats(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.missing(slackID) {
+		http.Error(w, `{"error":"User not found"}`, http.StatusNotFound)
+		return
+	}
 	// Only the AI coding: just its total, like the real thing.
 	if r.URL.Query().Get("filter_by_category") == "ai coding" && r.URL.Query().Get("total_seconds") == "true" {
 		ai := 0

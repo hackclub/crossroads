@@ -7,6 +7,7 @@
 	import DerbyPick from '#lib/DerbyPick.svelte';
 	import DerbyStatus from '#lib/DerbyStatus.svelte';
 	import DerbyHorseshoe from '#lib/DerbyHorseshoe.svelte';
+	import SetupCard from '#lib/start/SetupCard.svelte';
 	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
 	import { session } from '#lib/session.svelte.js';
@@ -70,9 +71,12 @@
 		<HomeCar live {projects} {details} {boxes} {ticket} />
 	</Station>
 
+	{#if session.me?.onboarding === 'setup'}<SetupCard />{/if}
+
 	<DerbyStatus {derby} />
 
-	{#if hackatimeError}
+	<!-- (The setup card says this for people still setting up.) -->
+	{#if hackatimeError && session.me?.onboarding !== 'setup'}
 		<section class="callout warn" role="alert">
 			<strong>We can't read your Hackatime yet</strong>
 			<span class="small">{hackatimeError}</span>

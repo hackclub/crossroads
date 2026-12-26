@@ -24,6 +24,9 @@ type Config struct {
 	ClientSecret string
 	RedirectURL  string // has to match one registered on the app
 	BaseURL      string // defaults to https://auth.hackclub.com
+	// Where browsers are sent to sign in, if that isn't under BaseURL: the
+	// dev stand-in (devhca) is at another address for them than for us.
+	AuthorizeURL string
 }
 
 type Client struct {
@@ -41,7 +44,7 @@ func New(cfg Config) *Client {
 			RedirectURL:  cfg.RedirectURL,
 			Scopes:       scopes,
 			Endpoint: oauth2.Endpoint{
-				AuthURL:   baseURL + "/oauth/authorize",
+				AuthURL:   cmp.Or(cfg.AuthorizeURL, baseURL+"/oauth/authorize"),
 				TokenURL:  baseURL + "/oauth/token",
 				AuthStyle: oauth2.AuthStyleInParams,
 			},

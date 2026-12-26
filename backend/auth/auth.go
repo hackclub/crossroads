@@ -93,6 +93,11 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if query.Get("error") != "" {
+		// Someone new still has their ticket half made on /start: back to it.
+		if next, _ := url.QueryUnescape(next); next == "/start" {
+			http.Redirect(w, r, "/start?signin=cancelled", http.StatusFound)
+			return
+		}
 		http.Error(w, "Sign-in was cancelled.", http.StatusForbidden)
 		return
 	}
@@ -421,16 +426,23 @@ type MeJSON struct {
 	// Whether they can use an AI assistant through the MCP server, and see the
 	// prompts and Settings for it (AssistantsAllowed): staff only for now.
 	Assistants bool `json:"assistants"`
+	// Where they are in getting started: new, setup or done (api/onboarding.go).
+	// It's for participants, so everyone else is done.
+	Onboarding db.OnboardingStage `json:"onboarding"`
 }
 
 func ToMeJSON(user *db.User) MeJSON {
 	admin, reviewer := user.Role.IsAdmin(), user.Role == db.UserRoleReviewer
+	onboarding := user.OnboardingStage
+	if user.Role != db.UserRoleParticipant {
+		onboarding = db.OnboardingStageDone
+	}
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
 		admin || reviewer && user.CanHardwareFraudReview,
 		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage,
 		user.FeedbackDmsEnabled, user.SentBackDmsEnabled, user.ProfilePublicAt != nil,
-		AssistantsAllowed(user.Role)}
+		AssistantsAllowed(user.Role), onboarding}
 }
 
 // Me responds with the signed-in user. Wrap it in RequireUser.

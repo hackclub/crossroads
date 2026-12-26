@@ -34,6 +34,14 @@ To start with an admin setup and a dozen test users in every state already there
 
 You can also sign in from a link: `http://localhost:5173/dev/login?name=alice&role=participant&next=/home`. Without `role=`, the user keeps their role, or gets one an admin set for `alice@dev.localhost` before they first signed in, the way signing in with Hack Club Auth does. Add `verified=0` to try the shop's "verify first" path; it will fail with a "couldn't reach Hack Club Auth" error unless real credentials are set, because checkout asks Hack Club Auth again.
 
+### Trying the real sign-in button (and `/start`)
+
+`DEV_HCA=1`, with `DEV_MODE=1`, puts a stand-in for Hack Club Auth behind the real "Sign in with Hack Club" button, so the whole trip out and back can be tried: `/start`, sign in, setup. It's a purple page that says it isn't Hack Club Auth. Make up a name, and pick whether that account has Slack and Hackatime yet; cancelling works too.
+
+It lets anyone sign in as anyone, so the backend refuses to start with it unless `DEV_MODE` is allowed too (localhost, not Kubernetes) and `PUBLIC_URL` isn't the real site, and then only listens on 127.0.0.1. Someone set up without Hackatime gets a "Demo: pretend I set it up" button on `/start`.
+
+A brand new `/dev/login` name also starts at `/start`. The seed's people don't.
+
 ### The dev panel
 
 Once signed in, a purple **Dev mode** box sits bottom right. It has:
@@ -68,14 +76,16 @@ Removing dev mode means deleting or reverting each of these. The ✂ items exist
 **Backend**
 - ✂ `backend/auth/dev.go`: `DevLogin`, the `/dev/login` handler.
 - ✂ `backend/devhackatime/`: the fake Hackatime server, mounted at `/dev/hackatime`.
+- ✂ `backend/devhca/`: the fake Hack Club Auth, mounted at `/dev/hca` with `DEV_HCA=1`, and `devHCAAllowed` in `backend/main.go`.
 - ✂ `backend/api/dev.go`: `POST /dev/box`, which gives the signed-in person a box (the dev panel's "Add a box" button, via `devGiveBox` in `platform/src/lib/api.js`), or with `{"project": true}` one that comes with their newest project and takes over Home ("Add a project's box"); and `POST /dev/stamp`, which gives them a stamp the way an admin does, so it takes over Home too ("Get a stamp from an admin", via `devGiveStamp`).
 - `backend/main.go`: the `DEV_MODE` block, which points the Hackatime client at the fake and mounts both `/dev` routes. It refuses to start unless `HCA_REDIRECT_URL` is plain `http://` on localhost or a loopback IP, and it refuses inside Kubernetes (any pod has `KUBERNETES_SERVICE_HOST` set).
-- `backend/.env.example`: the `DEV_MODE` entry.
+- `backend/.env.example`: the `DEV_MODE` and `DEV_HCA` entries.
 
 **Frontend** (`platform/`)
 - ✂ `src/lib/DevPanel.svelte`, and its use in `src/routes/(app)/+layout.svelte`.
 - `src/lib/api.js`: `isDevMode`, `devLoginUrl`, `devHackatime`, `devGiveBox` and `devGiveStamp`.
 - `src/routes/signin/+page.svelte`: the Dev sign-in form.
+- `src/lib/start/Setup.svelte`: the "Demo: pretend I set it up" button.
 - `src/app.css`: the `.devpanel` styles.
 - `vite.config.js`: the `/dev` proxy entry. Keep `/api`, `/auth` and `/uploads`.
 

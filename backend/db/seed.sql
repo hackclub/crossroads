@@ -87,6 +87,9 @@ on conflict (hca_id) do update set
     verification_status = excluded.verification_status,
     ysws_eligible = excluded.ysws_eligible;
 
+-- They've all been here a while, so none of them gets the new people's /start.
+update users set onboarding_stage = 'done' where hca_id like 'dev-%';
+
 -- Rita can decide every review stage. For a reviewer who can only do some,
 -- sign in with /dev/login?name=…&role=reviewer&stages=fraud (or hq).
 update users set can_review = role = 'reviewer', can_fraud_review = role = 'reviewer', can_hq_review = role = 'reviewer'

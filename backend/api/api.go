@@ -133,6 +133,9 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Put("/me/profile-box", a.setProfileBox) // profilebox.go
 	r.Put("/me/corkboard", a.setCorkboard)
 	r.Post("/me/profile-public", a.goPublic) // me.go
+	r.Get("/onboarding", a.getOnboarding)    // onboarding.go
+	r.Post("/onboarding", a.startOnboarding)
+	r.Post("/onboarding/finish", a.finishOnboarding)
 	r.Get("/hackatime/projects", a.listHackatimeProjects)
 	// AI assistants: their access tokens and prompts (assistant.go).
 	r.Get("/access-tokens", a.listAccessTokens)
