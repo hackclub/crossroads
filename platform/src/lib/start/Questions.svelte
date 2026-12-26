@@ -119,7 +119,7 @@
 		{/if}
 	{:else if q === 4}
 		<h1 bind:this={title} tabindex="-1">Pick your punch</h1>
-		<p>Train conductors each had their own punch shape. This one's yours. It marks your ticket every time you finish a step.</p>
+		<p>Pick a punch to finish your card!</p>
 		<fieldset>
 			<legend class="visually-hidden">Punch shape</legend>
 			<div class="shapes">
@@ -135,10 +135,7 @@
 	{:else}
 		<h1 bind:this={title} tabindex="-1">Tickets, please!</h1>
 		{#if cancelled}<p class="callout info" role="status">You didn't finish signing in. Your ticket is still here, so try again when you're ready.</p>{/if}
-		<p>Sign in with Hack Club to put your name on it. No account yet? The same button makes you one.</p>
-		<p class="hint">
-			You'll go to Hack Club Auth and come straight back. It shares your name, email, Slack, birthday, phone and address with Crossroads, so you don't type them again.
-		</p>
+		<p>Sign in with Hack Club to put your name on it. No account yet? You'll make one - don't worry, it's really easy</p>
 	{/if}
 
 	{#if error}<p class="callout warn" role="alert">{error}</p>{/if}
