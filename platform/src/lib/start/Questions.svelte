@@ -149,7 +149,7 @@
 				{q === 4 && signedIn ? (sending ? 'Printing…' : 'Get my ticket') : 'Next'}
 			</button>
 		{/if}
-		{#if q === 2}<button type="button" class="link-btn" onclick={skipProject}>I don't know yet</button>{/if}
+		{#if q === 2}<button type="button" class="btn unsure" onclick={skipProject}>I don't know yet <span class="skip">skip for now →</span></button>{/if}
 		<span class="stops">Stop {q} of {last}</span>
 	</div>
 </form>
@@ -165,7 +165,15 @@
 	fieldset { gap: 10px; }
 	legend { font-size: 26px; margin-bottom: 10px; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-top: 6px; }
-	.actions .link-btn { align-self: center; padding: 8px 4px; font-size: 24px; }
+	/* Skipping the project: a real button, dashed so it reads as "optional", in the gold of Next. */
+	.actions .unsure {
+		display: inline-flex; align-items: baseline; gap: 10px;
+		padding: 9px 20px; border-radius: 12px;
+		color: var(--new); background: rgb(0 0 0 / 0.45);
+		box-shadow: none; border: 2px dashed var(--new);
+	}
+	.actions .unsure .skip { font-size: 0.8em; opacity: 0.85; }
+	.actions .unsure:hover { background: rgb(0 0 0 / 0.6); }
 
 	/* The radio itself is hidden; its label is the button. */
 	input[type='radio'] { position: absolute; width: 1px; height: 1px; opacity: 0; }
