@@ -74,6 +74,67 @@ func AllHcbGrantStatusValues() []HcbGrantStatus {
 	}
 }
 
+type OnboardingStage string
+
+const (
+	OnboardingStageNew   OnboardingStage = "new"
+	OnboardingStageSetup OnboardingStage = "setup"
+	OnboardingStageDone  OnboardingStage = "done"
+)
+
+func (e *OnboardingStage) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OnboardingStage(s)
+	case string:
+		*e = OnboardingStage(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OnboardingStage: %T", src)
+	}
+	return nil
+}
+
+type NullOnboardingStage struct {
+	OnboardingStage OnboardingStage
+	Valid           bool // Valid is true if OnboardingStage is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOnboardingStage) Scan(value interface{}) error {
+	if value == nil {
+		ns.OnboardingStage, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OnboardingStage.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOnboardingStage) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OnboardingStage), nil
+}
+
+func (e OnboardingStage) Valid() bool {
+	switch e {
+	case OnboardingStageNew,
+		OnboardingStageSetup,
+		OnboardingStageDone:
+		return true
+	}
+	return false
+}
+
+func AllOnboardingStageValues() []OnboardingStage {
+	return []OnboardingStage{
+		OnboardingStageNew,
+		OnboardingStageSetup,
+		OnboardingStageDone,
+	}
+}
+
 type OrderStatus string
 
 const (
@@ -926,6 +987,16 @@ type Milestone struct {
 	PerProject      bool
 }
 
+type Onboarding struct {
+	UserID      int64
+	Destination string
+	WeeklyHours int16
+	Punch       string
+	ProjectID   *int64
+	CreatedAt   time.Time
+	FinishedAt  *time.Time
+}
+
 type Order struct {
 	ID               int64
 	UserID           int64
@@ -1381,4 +1452,5 @@ type User struct {
 	CanHardwareFraudReview bool
 	FeedbackDmsEnabled     bool
 	SentBackDmsEnabled     bool
+	OnboardingStage        OnboardingStage
 }

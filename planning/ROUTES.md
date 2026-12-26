@@ -71,6 +71,10 @@ interface Me {
   feedback_dms_enabled: boolean;
   sent_back_dms_enabled: boolean;
   unseen_feedback: number; // HQ's feedback they haven't looked at yet
+  // Where they are in getting started: "new" goes to /start for a ticket,
+  // "setup" has steps left, "done" is never asked again. Always "done" for
+  // staff and for anyone from before it existed.
+  onboarding: "new" | "setup" | "done";
 }
 
 interface Project {
@@ -257,6 +261,9 @@ Reviewer and admin shapes are listed with their routes below.
 | POST | `/auth/logout` | anyone | Sign out |
 | GET | `/api/riders` | anyone | A few participants for the landing page's trains |
 | GET | `/api/me` | signed in | The signed-in person |
+| GET | `/api/onboarding` | signed in | Their ticket and which setup steps are left |
+| POST | `/api/onboarding` | signed in | Save the answers from `/start` as their ticket |
+| POST | `/api/onboarding/finish` | signed in | Put the setup list away for good |
 | GET | `/api/hackatime/projects` | signed in | Their Hackatime projects, for linking |
 | GET | `/api/access-tokens` | signed in | Their AI assistant access tokens (never the tokens themselves) |
 | POST | `/api/access-tokens` | signed in | Make one; the answer is the only time the token is shown |
@@ -380,7 +387,7 @@ Name, email, Slack ID, birthday, phone, primary mailing address, verification st
 |---|---|
 | 302 | Signed in, redirecting to `next` |
 | 400 | State missing, expired or forged ("Sign-in timed out. Please try again.") |
-| 403 | They cancelled on Hack Club Auth's side |
+| 403 | They cancelled on Hack Club Auth's side (from `/start` it's a `302` back to `/start?signin=cancelled` instead) |
 | 502 | Hack Club Auth couldn't be reached or rejected the code |
 
 ### `POST /auth/logout`
@@ -392,6 +399,32 @@ Ends the session and clears the cookie. `204`. Safe to call when already signed 
 ### `GET /api/me`
 
 `200` → `Me`. Use it to find out whether someone is signed in: `401` means they aren't.
+
+## Getting started
+
+The platform's `/start` asks a few questions before someone signs in, keeps the answers in the tab, and sends them here once they're back.
+
+```ts
+interface Onboarding {
+  stage: "new" | "setup" | "done";
+  ticket: { destination: "trip" | "shop"; weekly_hours: number; punch: string; project_id: number | null } | null;
+  steps: { id: "slack" | "hackatime" | "project" | "link" | "profile"; required: boolean; done: boolean; problem?: string }[];
+}
+```
+
+### `GET /api/onboarding`
+
+`200` → `Onboarding`. `steps` is empty unless `stage` is `setup`. Each step's `done` comes from how things really are (a linked Slack, a Hackatime account we can read, a project, Hackatime time linked to it, a public profile), so it can't go stale. Only `slack` and `hackatime` are required.
+
+### `POST /api/onboarding`
+
+`{"destination": "trip", "weekly_hours": 10, "punch": "cat", "project": {"name": "Night Train", "category": "Game"}}`. `weekly_hours` is 1 to 40, `punch` one of `star`, `heart`, `bolt`, `moon`, `flower` and `cat`. `project` is optional, takes the fields of `POST /api/projects`, and is only made if they don't have a project yet.
+
+`200` → `Onboarding`. Only the first one counts: for anyone past `new` it changes nothing, so it's safe to send again. `422` if an answer isn't one of the choices.
+
+### `POST /api/onboarding/finish`
+
+`200` → `Onboarding` at stage `done`. `409` if they have no ticket yet or a required step isn't done.
 
 ## Hackatime
 
