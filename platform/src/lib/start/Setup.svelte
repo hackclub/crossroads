@@ -2,10 +2,10 @@
 	// What's left once someone has their ticket. The backend says which steps
 	// are done (GET /onboarding), from how things really are. One is open at a
 	// time; ?step= opens a particular one.
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { api, get, peek, signIn, isDevMode, devHackatime } from '#lib/api.js';
+	import { api, get, peek, signIn } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
 	import { hours, PROJECT_CATEGORIES } from '#lib/format.js';
 	import { session, refresh } from '#lib/session.svelte.js';
@@ -61,8 +61,6 @@
 
 	// ---- Hackatime: look again every few seconds while they're setting it
 	// up, and as soon as they come back to this tab.
-	let dev = $state(false);
-	onMount(async () => (dev = await isDevMode()));
 	const checkHackatime = () => run('hackatime', reload);
 	$effect(() => {
 		if (open !== 'hackatime' || step.hackatime.done) return;
@@ -74,11 +72,14 @@
 			document.removeEventListener('visibilitychange', look);
 		};
 	});
-	const pretend = () =>
-		run('hackatime', async () => {
-			await devHackatime({ name: 'my-first-project', seconds: 1500 });
-			await reload();
-		});
+	const HACKATIME = 'https://hackatime.hackclub.com';
+	let opened = $state(false); // they've gone to Hackatime this visit
+	const connectHackatime = () => {
+		opened = true;
+		event('Hackatime Connect Clicked');
+		window.open(HACKATIME, '_blank', 'noopener');
+	};
+	const isPrivate = (problem) => /private/i.test(problem ?? '');
 
 	// ---- Their project, and which Hackatime time counts toward it.
 	let projects = $state(peek('/projects') ?? null);
@@ -183,17 +184,46 @@
 							{#if s.done}
 								<p>We can read your Hackatime. Time since August 1 counts, on projects you link here.</p>
 							{:else}
-								<p>Hackatime is a free add-on for your code editor. It counts the time you spend coding, and only counted hours can be approved.</p>
-								<ol class="how">
-									<li>Sign in to <a href="https://hackatime.hackclub.com" target="_blank" rel="noreferrer">Hackatime</a> with the same Slack account.</li>
-									<li>Follow its setup for your editor.</li>
-									<li>Come back. This page keeps checking.</li>
-								</ol>
-								<p class="waiting" role="status"><span class="lamp" aria-hidden="true"></span>{s.problem}</p>
-								<div class="row">
-									<button class="btn go" disabled={busy === 'hackatime'} onclick={checkHackatime}>{busy === 'hackatime' ? 'Checking…' : 'Check now'}</button>
-									{#if dev && step.slack.done}<button class="btn demo" disabled={!!busy} onclick={pretend}>Demo: pretend I set it up</button>{/if}
-								</div>
+								<p>Hackatime counts the time you spend coding. Only counted hours can be approved, so connect it before you start.</p>
+								{#if !step.slack.done}
+									<p class="waiting" role="status"><span class="lamp" aria-hidden="true"></span>Get on Slack first. Hackatime finds you through it.</p>
+								{:else if isPrivate(s.problem)}
+									<p class="waiting" role="status"><span class="lamp" aria-hidden="true"></span>{s.problem}</p>
+									<div class="row">
+										<a class="btn go" href="{HACKATIME}/my/settings" target="_blank" rel="noreferrer">Open Hackatime settings</a>
+										<button class="btn ghost" disabled={busy === 'hackatime'} onclick={checkHackatime}>{busy === 'hackatime' ? 'Checking…' : 'Check now'}</button>
+									</div>
+								{:else}
+									<ol class="connect">
+										<li class:now={!opened}>
+											<span class="num" aria-hidden="true">1</span>
+											<div>
+												<b>Connect Hackatime</b>
+												<span>Sign in there with the same Slack account. It's free.</span>
+												<button class="btn go" onclick={connectHackatime}>Connect Hackatime ↗</button>
+											</div>
+										</li>
+										<li class:now={opened}>
+											<span class="num" aria-hidden="true">2</span>
+											<div>
+												<b>Add it to your editor</b>
+												<span>Hackatime walks you through it for VS Code, JetBrains, Vim and more.</span>
+												<a href="{HACKATIME}/my/wakatime_setup" target="_blank" rel="noreferrer">Open the editor setup ↗</a>
+											</div>
+										</li>
+										<li>
+											<span class="num" aria-hidden="true">3</span>
+											<div>
+												<b>Come back here</b>
+												<span>We look every few seconds and punch this step the moment we find you.</span>
+											</div>
+										</li>
+									</ol>
+									<p class="waiting" role="status"><span class="lamp" aria-hidden="true"></span>{opened ? 'Looking for your Hackatime…' : s.problem}</p>
+									<div class="row">
+										<button class="btn ghost" disabled={busy === 'hackatime'} onclick={checkHackatime}>{busy === 'hackatime' ? 'Checking…' : 'Check now'}</button>
+									</div>
+								{/if}
 							{/if}
 						{:else if s.id === 'project'}
 							{#if s.done}
@@ -317,7 +347,14 @@
 	.row .link-btn { align-self: center; padding: 6px 4px; font-size: 24px; }
 	.leave { margin-top: 4px; }
 	.note { font-size: 23px; color: var(--muted); }
-	.demo { font-family: system-ui, sans-serif; font-size: 14px; font-size-adjust: none; padding: 9px 14px; background: #251b38; border: 1px dashed #a58bea; border-radius: 10px; }
+	/* Connecting Hackatime: three numbered stops, the one to do now lit. */
+	.connect { display: grid; gap: 10px; padding: 0; list-style: none; }
+	.connect li { display: flex; gap: 16px; align-items: flex-start; padding: 14px 18px; border-radius: 12px; background: rgb(0 0 0 / 0.22); }
+	.connect li.now { box-shadow: inset 0 0 0 2px var(--new); }
+	.connect li > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+	.connect li span:not(.num) { font-size: 23px; color: var(--muted); }
+	.connect .num { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-size: 22px; color: #211a08; background: var(--new); }
+	.connect .btn { margin-top: 4px; }
 	@media (max-width: 560px) {
 		.step-head { padding-inline: 16px; font-size: 28px; }
 		.step-body { padding-inline: 16px; }

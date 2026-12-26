@@ -74,24 +74,3 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
-
-func TestDevHCANeverRunsForReal(t *testing.T) {
-	const local = "http://localhost:8080/auth/hcacallback"
-	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	if err := devHCAAllowed(true, local, "http://localhost:5173"); err != nil {
-		t.Errorf("on a developer's machine: %v", err)
-	}
-	for name, err := range map[string]error{
-		"without DEV_MODE":            devHCAAllowed(false, local, "http://localhost:5173"),
-		"with a real sign-in address": devHCAAllowed(true, realSite+"/auth/hcacallback", "http://localhost:5173"),
-		"as the real site":            devHCAAllowed(true, local, realSite+"/"),
-	} {
-		if err == nil {
-			t.Errorf("DEV_HCA was allowed %s", name)
-		}
-	}
-	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-	if devHCAAllowed(true, local, "http://localhost:5173") == nil {
-		t.Error("DEV_HCA was allowed in Kubernetes")
-	}
-}

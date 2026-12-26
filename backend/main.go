@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -28,7 +27,6 @@ import (
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/devgithub"
 	"github.com/scherepi/crossroads-backend/devhackatime"
-	"github.com/scherepi/crossroads-backend/devhca"
 	"github.com/scherepi/crossroads-backend/devhcb"
 	"github.com/scherepi/crossroads-backend/devlapse"
 	"github.com/scherepi/crossroads-backend/github"
@@ -145,22 +143,7 @@ func main() {
 	if err := db.New(pool).SyncSuperadmins(ctx, siteSuperadmins); err != nil {
 		log.Fatalf("setting superadmins: %v", err)
 	}
-	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
-	devMode := os.Getenv("DEV_MODE") == "1"
-	// DEV_HCA=1, on top of DEV_MODE, puts a stand-in for Hack Club Auth behind
-	// the real sign-in button (devhca/), so signing in can be tried end to end.
-	devHCA := os.Getenv("DEV_HCA") == "1"
-	hcaConfig := hca.Config{ClientID: clientID, ClientSecret: clientSecret, RedirectURL: redirectURL}
-	if devHCA {
-		if err := devHCAAllowed(devMode, redirectURL, publicURL); err != nil {
-			log.Fatal(err)
-		}
-		addr = "127.0.0.1" + addr // nobody but this machine, and what proxies to it
-		hcaConfig.BaseURL = "http://" + addr + "/dev/hca"
-		hcaConfig.AuthorizeURL = "/dev/hca/oauth/authorize"
-		log.Print("DEV_HCA is on: Hack Club Auth is faked, and anyone can sign in as anyone")
-	}
-	hcaClient := hca.New(hcaConfig)
+	hcaClient := hca.New(hca.Config{ClientID: clientID, ClientSecret: clientSecret, RedirectURL: redirectURL})
 	a := &auth.Auth{
 		Queries:       db.New(pool),
 		HCA:           hcaClient,
@@ -171,13 +154,14 @@ func main() {
 	// DEV_MODE=1 adds a sign-in that skips Hack Club Auth and a fake Hackatime,
 	// for trying the whole flow locally. Anyone could sign in as anyone, so it
 	// refuses to run anywhere but a developer's machine.
-	devURL := "http://localhost" + strings.TrimPrefix(addr, "127.0.0.1") // the fakes, from here
+	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
+	devMode := os.Getenv("DEV_MODE") == "1"
 	hackatimeConfig := hackatime.Config{}
 	if devMode {
 		if !runsLocally(redirectURL) {
 			log.Fatal("DEV_MODE only runs locally, outside Kubernetes and with an http://localhost HCA_REDIRECT_URL; it lets anyone sign in as anyone")
 		}
-		hackatimeConfig.BaseURL = devURL + "/dev/hackatime"
+		hackatimeConfig.BaseURL = "http://localhost" + addr + "/dev/hackatime"
 		log.Print("DEV_MODE is on: /dev/login signs in without Hack Club Auth, and Hackatime is faked")
 	}
 
@@ -206,7 +190,7 @@ func main() {
 	// Read-only; dev mode never touches it.
 	var unifiedLookup unified.Lookup
 	if devMode {
-		githubConfig = github.Config{BaseURL: devURL + "/dev/github"}
+		githubConfig = github.Config{BaseURL: "http://localhost" + addr + "/dev/github"}
 		links = linkcheck.Dev{Real: links}
 		unifiedLookup = unified.Dev{}
 	} else if token := os.Getenv("UNIFIED_AIRTABLE_TOKEN"); token != "" {
@@ -279,7 +263,7 @@ func main() {
 		// The fake HCB at /dev/hcb, whatever HCB_CLIENT_ID says: a dev
 		// build never gets near the real one.
 		hcbClient = hcb.New(hcb.Config{
-			ClientID: "dev", ClientSecret: "dev-secret", BaseURL: devURL + "/dev/hcb",
+			ClientID: "dev", ClientSecret: "dev-secret", BaseURL: "http://localhost" + addr + "/dev/hcb",
 			RedirectURL: strings.TrimSuffix(publicURL, "/") + "/api/admin/hcb/callback",
 		})
 		hcbKey = api.HCBTokenKey("dev-secret")
@@ -303,7 +287,7 @@ func main() {
 	// made-up key, so the real one never goes there.
 	lapseConfig := lapse.Config{BaseURL: os.Getenv("LAPSE_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY")}
 	if devMode {
-		lapseConfig.BaseURL = devURL + "/dev/lapse"
+		lapseConfig.BaseURL = "http://localhost" + addr + "/dev/lapse"
 		lapseConfig.ProgramKey = "pk_lapse_dev"
 	}
 	apiRoutes := &api.API{
@@ -430,9 +414,6 @@ func main() {
 	}
 	if devMode {
 		r.Get("/dev/login", a.DevLogin)
-		if devHCA {
-			r.Mount("/dev/hca", devhca.Routes())
-		}
 		r.Mount("/dev/github", (&devgithub.Fake{Created: hoursStart.AddDate(0, 0, -30), HoursStart: hoursStart}).Routes())
 		r.Mount("/dev/hcb", devhcb.New().Routes())
 		r.Mount("/dev/lapse", devlapse.New().Routes())
@@ -464,21 +445,6 @@ func sameOrigin(next http.Handler) http.Handler {
 		respond.Error(w, http.StatusForbidden, "That request came from another site.")
 	}))
 	return protection.Handler(next)
-}
-
-// devHCAAllowed says why DEV_HCA can't be on, if it can't. It needs DEV_MODE,
-// which only runs outside Kubernetes with sign-in on localhost, and it's
-// never the real site, whatever else is set.
-func devHCAAllowed(devMode bool, redirectURL, publicURL string) error {
-	switch {
-	case !devMode:
-		return errors.New("DEV_HCA needs DEV_MODE=1; it lets anyone sign in as anyone")
-	case !runsLocally(redirectURL):
-		return errors.New("DEV_HCA only runs locally, outside Kubernetes and with an http://localhost HCA_REDIRECT_URL")
-	case strings.TrimSuffix(publicURL, "/") == realSite:
-		return errors.New("DEV_HCA never runs as the real site")
-	}
-	return nil
 }
 
 // runsLocally reports whether this looks like a developer's machine: sign-in
