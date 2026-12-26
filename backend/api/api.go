@@ -39,8 +39,10 @@ type API struct {
 	StampsPerHour int            // paid for each approved hour
 	Uploads       *uploads.Store // project screenshots; nil turns uploading off
 	HoursStart    time.Time      // when Hackatime time starts counting; activity before it isn't shown
-	CommunityGoal CommunityGoal  // the home page's "Repair Bridge" goal
-	SaleEnd       time.Time      // until then the shop is on sale (sale.go); zero for no sale
+	// What onboarding last heard from Hackatime, per Slack ID (onboarding.go).
+	hackatimeChecks hackatimeCheckCache
+	CommunityGoal   CommunityGoal // the home page's "Repair Bridge" goal
+	SaleEnd         time.Time     // until then the shop is on sale (sale.go); zero for no sale
 	// The secret Sidekick sends to POST /api/sidekick (sidekick.go). Empty
 	// turns the endpoint off.
 	SidekickSecret string

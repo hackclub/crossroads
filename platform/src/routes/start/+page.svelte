@@ -74,7 +74,8 @@
 		project = (projects.find((p) => p.id === state.ticket?.project_id) ?? projects[0])?.name ?? '';
 		punch();
 	}
-	const reload = async () => show(await get('/onboarding'));
+	// fresh: ask Hackatime again instead of its answer from the last 30 seconds.
+	const reload = async (fresh = false) => show(await get(fresh ? '/onboarding?fresh=1' : '/onboarding'));
 
 	async function send() {
 		error = '';

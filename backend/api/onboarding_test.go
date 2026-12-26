@@ -97,7 +97,13 @@ func TestOnboarding(t *testing.T) {
 	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(projects[0].ID), map[string]any{"hackatime_projects": []string{"night-train"}}, nil)
 	e.mustCall(t, user, http.StatusOK, "POST", "/api/me/profile-public", nil, nil)
 	user = e.reload(t, user)
+	// What Hackatime said a moment ago is reused for a while...
 	e.mustCall(t, user, http.StatusOK, "GET", "/api/onboarding", nil, &got)
+	if got.done() != "slack project link profile" {
+		t.Errorf("done before asking Hackatime again: %q", got.done())
+	}
+	// ...unless the page asks for a fresh look.
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/onboarding?fresh=1", nil, &got)
 	if got.done() != "slack hackatime project link profile" {
 		t.Errorf("done after everything: %q", got.done())
 	}

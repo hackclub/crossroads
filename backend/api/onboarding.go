@@ -15,6 +15,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -54,8 +56,71 @@ type onboardingJSON struct {
 	Steps []onboardingStepJSON `json:"steps"`
 }
 
-// onboardingState is where user is. It asks Hackatime, if they're setting up.
-func (a *API) onboardingState(r *http.Request, user *db.User) (onboardingJSON, error) {
+// How long onboarding trusts what Hackatime said. The setup page asks every few
+// seconds while someone is on the Hackatime step, so without this every new
+// person would be a steady stream of requests to Hackatime.
+const hackatimeCheckTTL = 30 * time.Second
+
+// hackatimeCheckCache keeps the Hackatime step's answer (the problem, or ""
+// when it's fine) per Slack ID for hackatimeCheckTTL. The zero value is ready.
+type hackatimeCheckCache struct {
+	mu      sync.Mutex
+	entries map[string]hackatimeCheck
+}
+
+type hackatimeCheck struct {
+	problem string
+	at      time.Time
+}
+
+func (c *hackatimeCheckCache) get(slackID string, now time.Time) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[slackID]
+	if !ok || now.Sub(entry.at) >= hackatimeCheckTTL {
+		return "", false
+	}
+	return entry.problem, true
+}
+
+func (c *hackatimeCheckCache) put(slackID, problem string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]hackatimeCheck{}
+	}
+	if len(c.entries) >= 1000 { // drop what's expired, so it can't grow forever
+		for id, entry := range c.entries {
+			if now.Sub(entry.at) >= hackatimeCheckTTL {
+				delete(c.entries, id)
+			}
+		}
+	}
+	c.entries[slackID] = hackatimeCheck{problem, now}
+}
+
+// hackatimeProblem is what's wrong with someone's Hackatime, or "". Unless
+// fresh, an answer from the last hackatimeCheckTTL is reused. Without a Slack
+// ID there's nothing to ask, so that's never cached.
+func (a *API) hackatimeProblem(r *http.Request, user *db.User, fresh bool) string {
+	if user.SlackID == nil {
+		_, problem := a.hackatimeStats(r, user, nil, a.HoursStart)
+		return problem
+	}
+	now := time.Now()
+	if !fresh {
+		if problem, ok := a.hackatimeChecks.get(*user.SlackID, now); ok {
+			return problem
+		}
+	}
+	_, problem := a.hackatimeStats(r, user, nil, a.HoursStart)
+	a.hackatimeChecks.put(*user.SlackID, problem, now)
+	return problem
+}
+
+// onboardingState is where user is. It asks Hackatime (or what it last said,
+// unless fresh), if they're setting up.
+func (a *API) onboardingState(r *http.Request, user *db.User, fresh bool) (onboardingJSON, error) {
 	out := onboardingJSON{Stage: user.OnboardingStage, Steps: []onboardingStepJSON{}}
 	row, err := a.Queries.GetOnboarding(r.Context(), user.ID)
 	switch {
@@ -71,7 +136,7 @@ func (a *API) onboardingState(r *http.Request, user *db.User) (onboardingJSON, e
 	if err != nil {
 		return out, err
 	}
-	_, problem := a.hackatimeStats(r, user, nil, a.HoursStart)
+	problem := a.hackatimeProblem(r, user, fresh)
 	out.Steps = []onboardingStepJSON{
 		{ID: "slack", Required: true, Done: user.SlackID != nil},
 		{ID: "hackatime", Required: true, Done: problem == "", Problem: problem},
@@ -82,8 +147,11 @@ func (a *API) onboardingState(r *http.Request, user *db.User) (onboardingJSON, e
 	return out, nil
 }
 
+// respondOnboarding sends where user is. ?fresh=1 asks Hackatime again rather
+// than reusing its last answer: the setup page's "Check now", and coming back
+// to the tab.
 func (a *API) respondOnboarding(w http.ResponseWriter, r *http.Request, user *db.User) {
-	state, err := a.onboardingState(r, user)
+	state, err := a.onboardingState(r, user, r.URL.Query().Get("fresh") == "1")
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -204,7 +272,7 @@ func (a *API) finishOnboarding(w http.ResponseWriter, r *http.Request) {
 		a.respondOnboarding(w, r, user)
 		return
 	}
-	state, err := a.onboardingState(r, user)
+	state, err := a.onboardingState(r, user, true) // finishing always asks Hackatime itself
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -219,14 +287,29 @@ func (a *API) finishOnboarding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.Queries.FinishOnboarding(ctx, user.ID); err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	updated, err := a.Queries.SetOnboardingStage(ctx, db.SetOnboardingStageParams{ID: user.ID, OnboardingStage: db.OnboardingStageDone})
+	updated, err := a.markOnboardingDone(ctx, user.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
 	a.respondOnboarding(w, r, &updated)
+}
+
+// markOnboardingDone stamps when they finished and marks them done, together, so
+// a failure halfway never leaves one without the other.
+func (a *API) markOnboardingDone(ctx context.Context, userID int64) (db.User, error) {
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		return db.User{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := a.Queries.WithTx(tx)
+	if err := q.FinishOnboarding(ctx, userID); err != nil {
+		return db.User{}, err
+	}
+	user, err := q.SetOnboardingStage(ctx, db.SetOnboardingStageParams{ID: userID, OnboardingStage: db.OnboardingStageDone})
+	if err != nil {
+		return db.User{}, err
+	}
+	return user, tx.Commit(ctx)
 }

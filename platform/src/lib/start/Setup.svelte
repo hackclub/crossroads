@@ -61,15 +61,18 @@
 
 	// ---- Hackatime: look again every few seconds while they're setting it
 	// up, and as soon as they come back to this tab.
-	const checkHackatime = () => run('hackatime', reload);
+	// The backend reuses Hackatime's answer for 30 seconds, so the timer is
+	// cheap; "Check now" and coming back to this tab (from Hackatime) ask anew.
+	const checkHackatime = () => run('hackatime', () => reload(true));
 	$effect(() => {
 		if (open !== 'hackatime' || step.hackatime.done) return;
-		const look = () => document.visibilityState === 'visible' && reload().catch(() => {});
-		const timer = setInterval(look, 10_000);
-		document.addEventListener('visibilitychange', look);
+		const visible = () => document.visibilityState === 'visible';
+		const timer = setInterval(() => visible() && reload().catch(() => {}), 10_000);
+		const back = () => visible() && reload(true).catch(() => {});
+		document.addEventListener('visibilitychange', back);
 		return () => {
 			clearInterval(timer);
-			document.removeEventListener('visibilitychange', look);
+			document.removeEventListener('visibilitychange', back);
 		};
 	});
 	const HACKATIME = 'https://hackatime.hackclub.com';
@@ -90,9 +93,10 @@
 		projects = await get('/projects');
 		if (step.hackatime.done) tracked = await get('/hackatime/projects');
 	}
+	// Only when one of the two changes, not on every poll of GET /onboarding.
+	const linkInputs = $derived(`${step.project.done}|${step.hackatime.done}`);
 	$effect(() => {
-		step.project.done;
-		step.hackatime.done;
+		linkInputs;
 		untrack(() => loadLink().catch((e) => (error = e.message)));
 	});
 
