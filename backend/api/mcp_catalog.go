@@ -204,6 +204,14 @@ var mcpCatalog = map[string]mcpEntry{
 		fields: map[string]map[string]any{"limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "How many ships (10)."}, "all": {"enum": []string{"1"}, "description": "\"1\" includes ships that already have one."}}},
 	"GET /api/review/projects/{projectID}": {tool: "review_get_latest_ship", scope: auth.ScopeReviewRead, desc: "A project's latest ship, at whatever stage: use its id with review_get_ship."},
 	"GET /api/review/templates":            {tool: "review_list_templates", scope: auth.ScopeReviewRead, desc: "The shared feedback templates reviewers use."},
+	"GET /api/review/poirot": {tool: "review_list_poirot_lapses", scope: auth.ScopeReviewRead,
+		desc:   "The newest Poirot analyses, with their status, source and cut timeline summaries.",
+		fields: map[string]map[string]any{"limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "How many analyses (100)."}}},
+	"GET /api/review/poirot/lookup": {tool: "review_lookup_poirot_lapses", scope: auth.ScopeReviewRead, required: []string{"url"},
+		desc:   "Poirot analyses for specific video URLs, without depending on Poirot's newest-results limit.",
+		fields: map[string]map[string]any{"url": {"description": "Video URL to look up; repeat in the URL for several."}}},
+	"GET /api/review/poirot/{lapseID}": {tool: "review_get_poirot_lapse", scope: auth.ScopeReviewRead,
+		desc: "One Poirot analysis's full data, including its timeline and suggested cuts."},
 
 	// Reviewing: acting. A person decides; the assistant helps.
 	"POST /api/review/next": {tool: "review_claim_next", scope: auth.ScopeReviewWrite,
@@ -255,7 +263,7 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/admin/users": {tool: "admin_list_users", scope: auth.ScopeAdminRead, desc: "Finds people by part of their name, or their whole Slack ID. Without q, the newest 50. Emails aren't shown to assistants, nor searched.",
 		fields: map[string]map[string]any{"q": {"description": "Part of a name, or a whole Slack ID."}}},
 	"GET /api/admin/profile-reports": {tool: "admin_list_profile_reports", scope: auth.ScopeAdminRead, desc: "Open profile reports, oldest first."},
-	"GET /api/admin/review-settings": {tool: "admin_get_review_settings", scope: auth.ScopeAdminRead, desc: "The fraud check, pre-review and hard reject check settings."},
+	"GET /api/admin/review-settings": {tool: "admin_get_review_settings", scope: auth.ScopeAdminRead, desc: "The fraud check, pre-review, hard reject check and Poirot-in-review settings."},
 	"GET /api/admin/reviewer-stats":  {tool: "admin_get_reviewer_stats", scope: auth.ScopeAdminRead, desc: "Reviews each person made in a period, by stage: what reviewers are paid by.", fields: dateRange},
 	"GET /api/admin/reviews": {tool: "admin_list_reviews", scope: auth.ScopeAdminRead, desc: "Every review in a period, oldest first.",
 		fields: with(dateRange, map[string]map[string]any{"reviewer": {"type": "integer", "minimum": 1, "description": "Only this reviewer's, by user id."}})},
@@ -275,6 +283,8 @@ var mcpCatalog = map[string]mcpEntry{
 	"GET /api/admin/reviewer-pay/reviewers/{userID}/compensation": {tool: "admin_get_reviewer_compensation", scope: auth.ScopeAdminRead, desc: "A reviewer's pay, as they see it."},
 
 	// Admin: changing things.
+	"POST /api/admin/poirot/lapses": {tool: "admin_send_all_lapses_to_poirot", scope: auth.ScopeAdminWrite, confirm: true,
+		desc: "Sends every project's Lapse timelapses (public ones on its Hackatime projects and every linked one) to Poirot for processing."},
 	"POST /api/admin/profile-reports/resolve": {tool: "admin_resolve_profile_reports", scope: auth.ScopeAdminWrite, confirm: true,
 		desc: "Resolves every open report of someone's profile; clear: true also empties their profile box."},
 	"PATCH /api/admin/users/{userID}": {tool: "admin_update_user", scope: auth.ScopeAdminWrite, confirm: true,

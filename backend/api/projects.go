@@ -17,6 +17,7 @@ import (
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/hackatime"
+	"github.com/scherepi/crossroads-backend/lapse"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -989,10 +990,58 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+
+	linked, err := sh.q.ListProjectTimelapses(r.Context(), project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+
+	// This ship's window, like windowStart: its project's start counting
+	// moment, or its last approved ship's counted_at if that's later.
+	since := project.CountsFrom(a.HoursStart)
+	for _, s := range submissions {
+		if s.Status == db.SubmissionStatusApproved && s.CountedAt.After(since) {
+			since = s.CountedAt
+		}
+	}
+
 	if err := sh.tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
+
+	// Hand the ship's timelapses to Poirot for processing in the background,
+	// with a context of its own: the request's is canceled as soon as this
+	// handler returns.
+	if a.Lapse != nil {
+		lapseClient := a.Lapse
+		u, projectID := *user, project.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+
+			report := a.lapseEvidence(ctx, u, links, linked,
+				func() string { return a.hackatimeUserID(ctx, u) }, since)
+			if report.Error != "" {
+				log.Printf("lapse evidence for project %d: %s", projectID, report.Error)
+			}
+
+			urls := make([]string, 0, len(report.Timelapses))
+			for _, t := range report.Timelapses {
+				if !t.Earlier && t.PlaybackURL != "" {
+					urls = append(urls, t.PlaybackURL)
+				}
+			}
+			if len(urls) == 0 {
+				return
+			}
+			if err := lapseClient.SendLapsesForProcessing(ctx, lapse.LapseList{TimelapsesPlaybackURL: urls}); err != nil {
+				log.Printf("sending lapses for processing for project %d: %v", projectID, err)
+			}
+		}()
+	}
+
 	respond.JSON(w, http.StatusCreated, toSubmissionJSON(submission))
 }
 

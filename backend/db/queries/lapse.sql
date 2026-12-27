@@ -3,6 +3,9 @@
 -- name: ListProjectTimelapses :many
 select * from project_timelapses where project_id = $1 order by created_at, lapse_id;
 
+-- name: ListAllProjectTimelapses :many
+select * from project_timelapses order by lapse_id;
+
 -- name: AddProjectTimelapse :execrows
 -- Nothing happens if it's already linked, to this project or another.
 insert into project_timelapses (lapse_id, project_id, user_id) values ($1, $2, $3)

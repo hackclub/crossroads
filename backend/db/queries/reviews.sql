@@ -325,7 +325,8 @@ update review_settings set
     large_ship_seconds = $2,
     long_day_seconds = $3,
     prereviews_for_reviewers = $4,
-    auto_uphold_hard_rejects = $5
+    auto_uphold_hard_rejects = $5,
+    poirot_enabled = $6
 returning *;
 
 -- name: SetReviewerNote :one

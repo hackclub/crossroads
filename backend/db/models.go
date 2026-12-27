@@ -1201,6 +1201,7 @@ type ReviewSetting struct {
 	BonusesFrom            time.Time
 	FinalChecksHalfFrom    time.Time
 	AutoUpholdHardRejects  bool
+	PoirotEnabled          bool
 }
 
 type ReviewSkip struct {

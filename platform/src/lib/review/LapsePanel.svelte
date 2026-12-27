@@ -5,10 +5,103 @@
 	// evidence for the hours, never extra hours. Time that wasn't real work
 	// can be cut while watching (cuts, oncuts: see LapsePlayer); null cuts
 	// for those who can't decide the ship.
-	import { hours, date, clock, cutSeconds } from '#lib/format.js';
+	import { onMount } from 'svelte';
+	import { api } from '#lib/api.js';
+	import { hours, date, clock, cutSeconds, AUTO_DEDUCTION_PREFIX } from '#lib/format.js';
 	import LapsePlayer from './LapsePlayer.svelte';
 
 	let { lapse, submission, checks, hardware, cuts = null, oncuts } = $props();
+	// Poirot analyses, by the video URL Crossroads sent it and the Lapse page it
+	// resolved it from. Missing or failed reads just leave the strip off.
+	let poirot = $state({});
+	let poirotError = $state('');
+	let poirotLoaded = $state(false);
+	let poirotDisabled = $state(false);
+	onMount(async () => {
+		const urls = [...new Set((lapse?.timelapses ?? []).map((t) => t.playback_url).filter(Boolean))];
+		if (!urls.length) {
+			poirotLoaded = true;
+			return;
+		}
+		try {
+			const query = new URLSearchParams();
+			for (const url of urls) query.append('url', url);
+			const res = await api('GET', `/review/poirot/lookup?${query}`);
+			if (res?.disabled) {
+				poirotDisabled = true;
+				return;
+			}
+			const byVideo = {};
+			for (const item of res?.items ?? []) {
+				for (const key of [item.video_url, item.link, item.source_url]) {
+					if (key && !byVideo[key]) byVideo[key] = item;
+				}
+			}
+			poirot = byVideo;
+		} catch (e) {
+			poirotError = e.message;
+		} finally {
+			poirotLoaded = true;
+		}
+	});
+
+	function applySuggestions(map) {
+		if (poirotDisabled || cuts === null || !oncuts || !lapse?.timelapses?.length) return;
+		const appliedKey = `crossroads.lapse-suggestions.${submission.id}`;
+		const applied = new Set();
+		try {
+			const stored = JSON.parse(localStorage.getItem(appliedKey) ?? '[]');
+			if (Array.isArray(stored)) for (const id of stored) applied.add(id);
+		} catch {}
+		const existing = new Set((cuts ?? []).map((c) => c.id));
+		const additions = [];
+		for (const t of lapse.timelapses) {
+			if (t.earlier || !t.playback_url || !(t.seconds > 0)) continue;
+			const item = map?.[t.playback_url] ?? map?.[t.url] ?? null;
+			const timeline = item?.status === 'done' ? item.timeline : null;
+			if (!timeline) continue;
+			const cutsList = Array.isArray(timeline.cuts) ? timeline.cuts : [];
+			const ends = [...(Array.isArray(timeline.segments) ? timeline.segments : []), ...cutsList]
+				.map((x) => Number(x?.end))
+				.filter(Number.isFinite);
+			const duration = Number(timeline.durationSeconds) > 0 ? Number(timeline.durationSeconds) : Math.max(1, ...ends);
+			for (const s of cutsList) {
+				if (!s || (s.type !== 'removed' && s.type !== 'deflated')) continue;
+				const start = Number(s.start), end = Number(s.end);
+				if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+				const from = Math.max(0, Math.min(t.seconds, (start / duration) * t.seconds));
+				const to = Math.max(0, Math.min(t.seconds, (end / duration) * t.seconds));
+				if (to - from < 1) continue;
+				const percent = s.type === 'deflated' ? Math.min(100, Math.max(1, Number(s.percent) || 50)) : null;
+				const id = `poirot:${t.id}:${s.type}:${start}:${end}`;
+				if (existing.has(id) || applied.has(id)) continue;
+				const notes = [
+					s.reason || (s.label ? String(s.label).replaceAll('_', ' ') : 'Poirot suggestion'),
+					percent != null ? `${percent}% off` : '',
+					s.check ? `check: ${s.check}` : ''
+				].filter(Boolean).join(' — ');
+				additions.push({
+					id,
+					lapse_id: t.id,
+					name: t.name || 'Untitled',
+					from,
+					to,
+					...(percent != null ? { percent } : {}),
+					reason: `${AUTO_DEDUCTION_PREFIX} ${notes}`
+				});
+				existing.add(id);
+				applied.add(id);
+			}
+		}
+		if (!additions.length) return;
+		try {
+			localStorage.setItem(appliedKey, JSON.stringify([...applied]));
+		} catch {}
+		oncuts([...(cuts ?? []), ...additions]);
+	}
+	$effect(() => {
+		if (poirotLoaded && !poirotDisabled && cuts !== null) applySuggestions(poirot);
+	});
 	const cutOf = (id) => (cuts ?? []).filter((c) => c.lapse_id === id).reduce((n, c) => n + cutSeconds(c), 0);
 	const cutTotal = $derived((cuts ?? []).reduce((n, c) => n + cutSeconds(c), 0));
 	const lapseChecks = $derived((checks ?? []).filter((c) => c.id.startsWith('lapse_')));
@@ -25,6 +118,8 @@
 </script>
 
 {#if lapse?.error}<p class="callout warn small">{lapse.error}</p>{/if}
+{#if poirotError}<p class="small muted">Poirot categories unavailable: {poirotError}</p>{/if}
+{#if poirotDisabled}<p class="small muted">Poirot is turned off in review.</p>{/if}
 {#if lapse?.missing?.length}
 	<p class="callout warn small">Linked, but Lapse doesn't have them any more (deleted or taken down): {lapse.missing.join(', ')}</p>
 {/if}
@@ -87,7 +182,7 @@
 							</button>
 							{#if open === t.id}
 								<div class="body">
-									<LapsePlayer timelapse={t} tracked list={all} onpick={(id) => (open = id)} {cuts} {oncuts} />
+									<LapsePlayer timelapse={t} tracked list={all} onpick={(id) => (open = id)} {cuts} {oncuts} {poirot} {poirotLoaded} poirotEnabled={!poirotDisabled} />
 									<a class="small" href={t.url} target="_blank" rel="noreferrer" data-track="lapse.open">Open on Lapse</a>
 								</div>
 							{/if}

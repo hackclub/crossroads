@@ -793,12 +793,23 @@ type reviewSettingsJSON struct {
 	PrereviewsForReviewers bool `json:"prereviews_for_reviewers"`
 	// Hard rejects nobody has checked in two days are upheld by themselves
 	// (hardrejects.go).
-	AutoUpholdHardRejects bool      `json:"auto_uphold_hard_rejects"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	AutoUpholdHardRejects bool `json:"auto_uphold_hard_rejects"`
+	// Whether reviewers see Poirot categories and suggested cuts in review
+	// (poirot.go).
+	PoirotEnabled bool      `json:"poirot_enabled"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 func toReviewSettingsJSON(s db.ReviewSetting) reviewSettingsJSON {
-	return reviewSettingsJSON{s.FraudCheckEverything, s.LargeShipSeconds, s.LongDaySeconds, s.PrereviewsForReviewers, s.AutoUpholdHardRejects, s.UpdatedAt}
+	return reviewSettingsJSON{
+		FraudCheckEverything:   s.FraudCheckEverything,
+		LargeShipSeconds:       s.LargeShipSeconds,
+		LongDaySeconds:         s.LongDaySeconds,
+		PrereviewsForReviewers: s.PrereviewsForReviewers,
+		AutoUpholdHardRejects:  s.AutoUpholdHardRejects,
+		PoirotEnabled:          s.PoirotEnabled,
+		UpdatedAt:              s.UpdatedAt,
+	}
 }
 
 func (a *API) adminGetReviewSettings(w http.ResponseWriter, r *http.Request) {
@@ -820,6 +831,7 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 		LongDaySeconds         *int32 `json:"long_day_seconds"`
 		PrereviewsForReviewers *bool  `json:"prereviews_for_reviewers"`
 		AutoUpholdHardRejects  *bool  `json:"auto_uphold_hard_rejects"`
+		PoirotEnabled          *bool  `json:"poirot_enabled"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -844,6 +856,9 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 	if body.AutoUpholdHardRejects != nil {
 		settings.AutoUpholdHardRejects = *body.AutoUpholdHardRejects
 	}
+	if body.PoirotEnabled != nil {
+		settings.PoirotEnabled = *body.PoirotEnabled
+	}
 	if settings.LargeShipSeconds < 1 || settings.LongDaySeconds < 1 || settings.LongDaySeconds > 86400 {
 		respond.Error(w, http.StatusUnprocessableEntity, "large_ship_seconds has to be over 0, and long_day_seconds between 1 and 86,400 (a day).")
 		return
@@ -851,6 +866,7 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 	settings, err = a.Queries.UpdateReviewSettings(r.Context(), db.UpdateReviewSettingsParams{
 		FraudCheckEverything: settings.FraudCheckEverything, LargeShipSeconds: settings.LargeShipSeconds, LongDaySeconds: settings.LongDaySeconds,
 		PrereviewsForReviewers: settings.PrereviewsForReviewers, AutoUpholdHardRejects: settings.AutoUpholdHardRejects,
+		PoirotEnabled: settings.PoirotEnabled,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

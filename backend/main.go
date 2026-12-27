@@ -285,7 +285,8 @@ func main() {
 	// admins with timelapse:read and admin:read, makes it find unlisted ones
 	// without the maker linking them. Dev mode fakes it (devlapse/), with a
 	// made-up key, so the real one never goes there.
-	lapseConfig := lapse.Config{BaseURL: os.Getenv("LAPSE_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY")}
+	lapseConfig := lapse.Config{BaseURL: os.Getenv("LAPSE_API_URL"), PoirotURL: os.Getenv("POIROT_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY"), PoirotSecret: os.Getenv("POIROT_SECRET")}
+
 	if devMode {
 		lapseConfig.BaseURL = "http://localhost" + addr + "/dev/lapse"
 		lapseConfig.ProgramKey = "pk_lapse_dev"

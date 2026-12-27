@@ -16,6 +16,7 @@
 	import AuditLog from '#lib/admin/AuditLog.svelte';
 	import ProfileReports from '#lib/admin/ProfileReports.svelte';
 	import Announce from '#lib/admin/Announce.svelte';
+	import Poirot from '#lib/admin/Poirot.svelte';
 	import { track } from '#lib/usage.js';
 	import { isSuperadmin } from '#lib/session.svelte.js';
 
@@ -51,6 +52,7 @@
 			}
 		],
 		['Reported profiles', { reports: ['Reported profiles', ProfileReports] }],
+		['Poirot', { poirot: ['Poirot', Poirot] }],
 		// Only superadmins can use these; the backend checks too.
 		...(isSuperadmin() ? [['Announce', { announce: ['Announce', Announce] }], ['Audit log', { audit: ['Audit log', AuditLog] }]] : [])
 	]);

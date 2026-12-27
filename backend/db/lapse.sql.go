@@ -45,6 +45,35 @@ func (q *Queries) GetProjectTimelapse(ctx context.Context, lapseID string) (Proj
 	return i, err
 }
 
+const listAllProjectTimelapses = `-- name: ListAllProjectTimelapses :many
+select lapse_id, project_id, user_id, created_at from project_timelapses order by lapse_id
+`
+
+func (q *Queries) ListAllProjectTimelapses(ctx context.Context) ([]ProjectTimelapse, error) {
+	rows, err := q.db.Query(ctx, listAllProjectTimelapses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectTimelapse
+	for rows.Next() {
+		var i ProjectTimelapse
+		if err := rows.Scan(
+			&i.LapseID,
+			&i.ProjectID,
+			&i.UserID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectTimelapses = `-- name: ListProjectTimelapses :many
 
 select lapse_id, project_id, user_id, created_at from project_timelapses where project_id = $1 order by created_at, lapse_id

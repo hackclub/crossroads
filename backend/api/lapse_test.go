@@ -1,9 +1,12 @@
 package api_test
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/scherepi/crossroads-backend/devlapse"
 	"github.com/scherepi/crossroads-backend/lapse"
@@ -16,7 +19,12 @@ func (e *env) withLapse(t *testing.T) {
 	t.Helper()
 	server := httptest.NewServer(devlapse.New().Routes())
 	t.Cleanup(server.Close)
-	e.api.Lapse = lapse.New(lapse.Config{BaseURL: server.URL})
+	poirot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(poirot.Close)
+	e.api.Lapse = lapse.New(lapse.Config{BaseURL: server.URL, PoirotURL: poirot.URL, PoirotSecret: ""})
 }
 
 // hardwareNamed is a hardware project's body: no category.
@@ -187,5 +195,51 @@ func TestLapseChecks(t *testing.T) {
 		if c.Fraud && c.ID[:5] == "lapse" {
 			t.Errorf("%s is a fraud check", c.ID)
 		}
+	}
+}
+
+func TestSubmitSendsShipLapsesToPoirot(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	lapseServer := httptest.NewServer(devlapse.New().Routes())
+	t.Cleanup(lapseServer.Close)
+
+	type payload struct {
+		Timelapses []string `json:"timelapses"`
+	}
+	got := make(chan payload, 1)
+	poirot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/processLapses" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("poirot got %s %s with Content-Type %q", r.Method, r.URL.Path, r.Header.Get("Content-Type"))
+		}
+		var p payload
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			t.Errorf("poirot body: %v", err)
+		}
+		got <- p
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(poirot.Close)
+	e.api.Lapse = lapse.New(lapse.Config{BaseURL: lapseServer.URL, PoirotURL: poirot.URL, PoirotSecret: ""})
+
+	user := e.newUser(t, "USUBMITLAPSE")
+	p := e.createProject(t, user, hardwareNamed("lens", "ht-lens"))
+	e.mustCall(t, user, http.StatusOK, "POST", "/api/projects/"+itoa(p.ID)+"/timelapses",
+		map[string]any{"link": "USUBMITLAPSE_desk1"}, nil)
+	e.submitHours(t, user, "USUBMITLAPSE", p, "ht-lens", 3*3600)
+
+	select {
+	case p := <-got:
+		if len(p.Timelapses) != 3 {
+			t.Errorf("poirot got %d timelapses, want 3: %v", len(p.Timelapses), p.Timelapses)
+		}
+		for _, u := range p.Timelapses {
+			if u == "" {
+				t.Error("poirot got an empty playback URL")
+			}
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("poirot wasn't sent the ship's lapses")
 	}
 }

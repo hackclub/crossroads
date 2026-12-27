@@ -226,6 +226,9 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/prereviews/prompt", a.prereviewPrompt)
 		r.Get("/prereviews/batch", a.prereviewBatch)
 		r.Post("/prereviews", a.savePrereviews)
+		r.Get("/poirot", a.reviewPoirotLapses)
+		r.Get("/poirot/lookup", a.reviewPoirotLookup)
+		r.Get("/poirot/{lapseID}", a.reviewPoirotLapse)
 		r.Get("/projects/{projectID}", a.latestShip)
 		r.Put("/projects/{projectID}/resubmit-block", a.setResubmitBlock)
 		r.Patch("/projects/{projectID}", a.reviewerEditProject)
@@ -240,6 +243,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleAdmin))
 		r.Get("/activity", a.adminActivity)
+		r.Post("/poirot/lapses", a.adminSendAllLapsesToPoirot)
 		r.Get("/users", a.adminListUsers)
 		r.Get("/profile-reports", a.adminProfileReports)
 		r.Post("/profile-reports/resolve", a.adminResolveProfileReports)

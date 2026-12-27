@@ -355,7 +355,7 @@ func (q *Queries) EditShipEvent(ctx context.Context, arg EditShipEventParams) (S
 }
 
 const getReviewSettings = `-- name: GetReviewSettings :one
-select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects from review_settings
+select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects, poirot_enabled from review_settings
 `
 
 func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) {
@@ -373,6 +373,7 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 		&i.BonusesFrom,
 		&i.FinalChecksHalfFrom,
 		&i.AutoUpholdHardRejects,
+		&i.PoirotEnabled,
 	)
 	return i, err
 }
@@ -1468,8 +1469,9 @@ update review_settings set
     large_ship_seconds = $2,
     long_day_seconds = $3,
     prereviews_for_reviewers = $4,
-    auto_uphold_hard_rejects = $5
-returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects
+    auto_uphold_hard_rejects = $5,
+    poirot_enabled = $6
+returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects, poirot_enabled
 `
 
 type UpdateReviewSettingsParams struct {
@@ -1478,6 +1480,7 @@ type UpdateReviewSettingsParams struct {
 	LongDaySeconds         int32
 	PrereviewsForReviewers bool
 	AutoUpholdHardRejects  bool
+	PoirotEnabled          bool
 }
 
 func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSettingsParams) (ReviewSetting, error) {
@@ -1487,6 +1490,7 @@ func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSett
 		arg.LongDaySeconds,
 		arg.PrereviewsForReviewers,
 		arg.AutoUpholdHardRejects,
+		arg.PoirotEnabled,
 	)
 	var i ReviewSetting
 	err := row.Scan(
@@ -1501,6 +1505,7 @@ func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSett
 		&i.BonusesFrom,
 		&i.FinalChecksHalfFrom,
 		&i.AutoUpholdHardRejects,
+		&i.PoirotEnabled,
 	)
 	return i, err
 }
