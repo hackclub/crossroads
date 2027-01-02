@@ -95,7 +95,8 @@ func (q *Queries) EndOffering(ctx context.Context, id int64) error {
 }
 
 const getOfferToAnswer = `-- name: GetOfferToAnswer :one
-select review_offers.id, review_offers.submission_id, review_offers.user_id, review_offers.state, review_offers.offered_at, review_offers.expires_at, review_offers.ended_at, (review_offers.state = 'offered' and review_offers.expires_at > clock_timestamp())::boolean as answerable
+select review_offers.id, review_offers.submission_id, review_offers.user_id, review_offers.state, review_offers.offered_at, review_offers.expires_at, review_offers.ended_at, (review_offers.state = 'offered' and review_offers.expires_at > clock_timestamp())::boolean as answerable,
+    (select p.hardware from submissions s join projects p on p.id = s.project_id where s.id = review_offers.submission_id)::boolean as hardware
 from review_offers
 where review_offers.id = $1 and review_offers.user_id = $2
 for update
@@ -109,6 +110,7 @@ type GetOfferToAnswerParams struct {
 type GetOfferToAnswerRow struct {
 	ReviewOffer ReviewOffer
 	Answerable  bool
+	Hardware    bool
 }
 
 // An offer, for whoever it was made to to accept or pass. answerable is
@@ -125,6 +127,7 @@ func (q *Queries) GetOfferToAnswer(ctx context.Context, arg GetOfferToAnswerPara
 		&i.ReviewOffer.ExpiresAt,
 		&i.ReviewOffer.EndedAt,
 		&i.Answerable,
+		&i.Hardware,
 	)
 	return i, err
 }
@@ -249,7 +252,7 @@ select
         select 1 from review_waiters w join users u on u.id = w.user_id
         where w.user_id = o.user_id
             and (case when p.hardware then 'hardware' else 'review' end) = any (w.stages)
-            and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and u.can_review))
+            and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and case when p.hardware then u.can_hardware_review else u.can_review end))
             and not exists (
                 select 1 from submissions busy
                 where busy.claimed_by = w.user_id and busy.id <> s.id
@@ -375,7 +378,7 @@ join users u on u.id = w.user_id
 where $1::text = any (w.stages)
     and w.seen_at > statement_timestamp() - make_interval(secs => $2::int)
     and w.user_id <> $3::bigint
-    and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and u.can_review))
+    and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and case when $1::text = 'hardware' then u.can_hardware_review else u.can_review end))
     and not exists (
         select 1 from submissions busy
         where busy.claimed_by = w.user_id and busy.claim_expires_at > statement_timestamp()

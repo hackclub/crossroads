@@ -2,7 +2,9 @@ package unified
 
 import (
 	"encoding/json"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,5 +86,32 @@ func TestFormulaString(t *testing.T) {
 		if got := formulaString(in); got != want {
 			t.Errorf("formulaString(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestJournalJustification(t *testing.T) {
+	text := Justification(Review{
+		Ship: projectkind.JournalShip, NewSeconds: 7200, ApprovedSeconds: 9000, ReviewerName: "Ana", ReviewerSeconds: 9000,
+		CountedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), OverrideReason: "Soldering", HQName: "Hal",
+	})
+	for _, want := range []string{
+		"Journal: 2.00h of time in the project's journal entries on Crossroads up to 2026-12-01, which no earlier ship claimed (this ship's time came from its journal, not Hackatime).",
+		"More than its journal claimed (2.50h of 2.00h), because: Soldering.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Hackatime:") {
+		t.Errorf("a journal ship's justification mentions Hackatime time:\n%s", text)
+	}
+	md := Justification(Review{Ship: projectkind.JournalMdShip, CountedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if want := "which the reviewer read there to count the hours (this ship's time came from its JOURNAL.md, not Hackatime)."; !strings.Contains(md, want) || strings.Contains(md, "Hackatime:") {
+		t.Errorf("a JOURNAL.md ship's justification, want %q and no Hackatime time:\n%s", want, md)
+	}
+	// 0h says why too.
+	md = Justification(Review{Ship: projectkind.JournalMdShip, ReviewerName: "Ana", OverrideReason: "Only the readme changed", HQName: "Hal"})
+	if want := "How the hours in the JOURNAL.md were counted: Only the readme changed."; strings.Count(md, want) != 1 {
+		t.Errorf("want %q once in:\n%s", want, md)
 	}
 }

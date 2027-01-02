@@ -13,12 +13,15 @@
 	import { goto } from '$app/navigation';
 	import { api } from '#lib/api.js';
 	import { hours, CATEGORY_LABELS } from '#lib/format.js';
+	import { session } from '#lib/session.svelte.js';
+	import { canDecideStage } from '#lib/review.js';
 
 	// show: whether the settings card belongs on this tab (the offer itself
 	// shows on every tab). onchange: the queue isn't what it was.
 	let { show = true, onchange = () => {} } = $props();
 
-	const QUEUES = [['review', 'Software'], ['hardware', 'Hardware']];
+	// The queues whose first reviews this reviewer can decide.
+	const QUEUES = $derived([['review', 'Software'], ['hardware', 'Hardware']].filter(([key]) => canDecideStage(session.me, key)));
 	const SOUND_KEY = 'review.notify.sound';
 
 	let status = $state(null);

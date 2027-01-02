@@ -341,6 +341,7 @@ func TestWhoIsNotOfferedAShip(t *testing.T) {
 	// A hardware ship does go to whoever waits on hardware.
 	body := projectNamed("board", "ht-board")
 	body["hardware"] = true
+	body["journal_mode"] = "hackatime"
 	delete(body, "category")
 	owner := e.newUser(t, "UOWNER")
 	board := e.submitHours(t, owner, "UOWNER", e.createProject(t, owner, body), "ht-board", 3600)
@@ -550,5 +551,54 @@ func TestNotifyWaits(t *testing.T) {
 	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/notify?wait=20&since="+state.Token, nil, &changed)
 	if took := time.Since(began); took > 5*time.Second || changed.Offer == nil || changed.Offer.SubmissionID != ship || changed.Token == state.Token {
 		t.Errorf("with an offer it answered after %v: %+v", took, changed)
+	}
+}
+
+// Software and hardware first reviews are separate permissions: a queue's
+// ships are only offered to, and its alerts only turned on by, people who can
+// decide that queue.
+func TestOffersFollowSoftwareAndHardwareReviewers(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	only := func(slackID, column string) *db.User {
+		t.Helper()
+		reviewer := e.newStageReviewer(t, slackID, true, false, false)
+		if _, err := e.pool.Exec(ctx, "update users set "+column+" = false where id = $1", reviewer.ID); err != nil {
+			t.Fatal(err)
+		}
+		return reviewer
+	}
+	// They waited on both queues, then lost the other kind's first reviews.
+	software := e.newStageReviewer(t, "USOFTWARE", true, false, false)
+	e.waitFor(t, software, "review", "hardware")
+	if _, err := e.pool.Exec(ctx, "update users set can_hardware_review = false where id = $1", software.ID); err != nil {
+		t.Fatal(err)
+	}
+	software.CanHardwareReview = false
+	hardware := only("UHARDWAREONLY", "can_review")
+	hardware.CanReview = false
+	e.waitFor(t, hardware, "hardware")
+
+	for _, tc := range []struct {
+		who   *db.User
+		stage string
+	}{{software, "hardware"}, {hardware, "review"}} {
+		if status := e.call(t, tc.who, "PUT", "/api/review/notify", map[string]any{"stages": []string{tc.stage}}, nil); status != http.StatusForbidden {
+			t.Errorf("turning on %s alerts without that review: got %d, want 403", tc.stage, status)
+		}
+	}
+
+	body := projectNamed("board", "ht-board")
+	body["hardware"] = true
+	body["journal_mode"] = "hackatime"
+	delete(body, "category")
+	owner := e.newUser(t, "UOWNER")
+	board := e.submitHours(t, owner, "UOWNER", e.createProject(t, owner, body), "ht-board", 3600)
+	e.advanceOffers(t)
+	if state := e.notify(t, software); state.Offer != nil {
+		t.Errorf("a hardware ship was offered to a software-only reviewer: %+v", state.Offer)
+	}
+	if state := e.notify(t, hardware); state.Offer == nil || state.Offer.SubmissionID != board {
+		t.Errorf("the hardware ship wasn't offered to the hardware-only reviewer: %+v", state.Offer)
 	}
 }

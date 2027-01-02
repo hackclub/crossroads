@@ -3,6 +3,7 @@ package unified
 import (
 	"cmp"
 	"fmt"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"strings"
 	"time"
 )
@@ -10,6 +11,7 @@ import (
 // Review is everything a ship's Unified YSWS justification is written from:
 // Hackatime's numbers and what each review stage decided and why.
 type Review struct {
+	Ship              projectkind.Ship // where the time came from
 	HackatimeProjects []string
 	HackatimeSeconds  int32 // on those projects when it shipped, since HoursStart
 	NewSeconds        int32 // what the ship claimed: Hackatime time nobody had been paid for
@@ -22,7 +24,7 @@ type Review struct {
 	ReviewerDeflation string // why they approved less than the ship claimed
 	TechnicalFeatures string
 	Notes             string // the reviewer's justification
-	OverrideReason    string // why more than Hackatime tracked, if it is
+	OverrideReason    string // why more than Hackatime tracked, if it is, or how a JOURNAL.md's hours were counted
 
 	FraudReasons    []string // what sent it to the fraud check (check IDs)
 	FraudReviewer   string   // empty without a fraud check
@@ -67,9 +69,18 @@ func Justification(r Review) string {
 	add := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 
 	add("Reviewed on Crossroads by a reviewer%s and HQ.", map[bool]string{true: ", a fraud check", false: ""}[r.FraudReviewer != ""])
-	add("Hackatime: %s of new time on %s (%s tracked from %s to %s, minus time already paid for).",
-		hours(r.NewSeconds), strings.Join(r.HackatimeProjects, ", "), hours(r.HackatimeSeconds),
-		r.HoursStart.Format(time.DateOnly), r.CountedAt.UTC().Format(time.DateOnly))
+	switch r.Ship {
+	case projectkind.JournalMdShip:
+		add("Journal: time from the JOURNAL.md in the project's repo up to %s, which the reviewer read there to count the hours (this ship's time came from its JOURNAL.md, not Hackatime).",
+			r.CountedAt.UTC().Format(time.DateOnly))
+	case projectkind.JournalShip:
+		add("Journal: %s of time in the project's journal entries on Crossroads up to %s, which no earlier ship claimed (this ship's time came from its journal, not Hackatime).",
+			hours(r.NewSeconds), r.CountedAt.UTC().Format(time.DateOnly))
+	default:
+		add("Hackatime: %s of new time on %s (%s tracked from %s to %s, minus time already paid for).",
+			hours(r.NewSeconds), strings.Join(r.HackatimeProjects, ", "), hours(r.HackatimeSeconds),
+			r.HoursStart.Format(time.DateOnly), r.CountedAt.UTC().Format(time.DateOnly))
+	}
 	if r.EarlierApproval {
 		add("This is an update to a project already approved on Crossroads: only time added since then counts.")
 	}
@@ -84,8 +95,20 @@ func Justification(r Review) string {
 		}
 		lines = append(lines, line)
 	}
-	if r.ReviewerSeconds > r.NewSeconds && r.OverrideReason != "" {
-		add("More than Hackatime tracked (%s of %s), because: %s", hours(r.ReviewerSeconds), hours(r.NewSeconds), sentence(r.OverrideReason))
+	source := "Hackatime tracked"
+	if r.Ship == projectkind.JournalShip {
+		source = "its journal claimed"
+	}
+	overLine := func(seconds int32) {
+		add("More than %s (%s of %s), because: %s", source, hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
+	}
+	switch {
+	case r.OverrideReason == "":
+	case r.Ship == projectkind.JournalMdShip:
+		// At any hours, 0 too. It can be HQ's own, so it doesn't say whose.
+		add("How the hours in the JOURNAL.md were counted: %s", sentence(r.OverrideReason))
+	case r.ReviewerSeconds > r.NewSeconds:
+		overLine(r.ReviewerSeconds)
 	}
 	if r.ReviewerName != "" && r.ReviewerSeconds < r.NewSeconds {
 		lines = append(lines, deflated(r.NewSeconds, r.ReviewerSeconds, "by the reviewer", r.ReviewerDeflation))
@@ -111,6 +134,8 @@ func Justification(r Review) string {
 		if r.FraudSeconds != nil && *r.FraudSeconds < r.ReviewerSeconds {
 			lines = append(lines, deflated(r.ReviewerSeconds, *r.FraudSeconds, "in the fraud check", r.FraudDeflation))
 		}
+	case r.HQName != "" && r.Ship != projectkind.HackatimeShip:
+		add("No automatic check flagged it for a fraud check (Hackatime trust level, shared links, ship size, the Unified YSWS DB).")
 	case r.HQName != "":
 		add("No automatic check flagged it for a fraud check (Hackatime trust level, shared links, ship size, longest day, Hackatime time going down, the Unified YSWS DB).")
 	}
@@ -120,8 +145,8 @@ func Justification(r Review) string {
 		if r.ApprovedSeconds < passedAt {
 			lines = append(lines, deflated(passedAt, r.ApprovedSeconds, "at sign-off", r.HQDeflation))
 		}
-		if r.ApprovedSeconds > r.NewSeconds && r.ReviewerSeconds <= r.NewSeconds && r.OverrideReason != "" {
-			add("More than Hackatime tracked (%s of %s), because: %s", hours(r.ApprovedSeconds), hours(r.NewSeconds), sentence(r.OverrideReason))
+		if r.ApprovedSeconds > r.NewSeconds && r.ReviewerSeconds <= r.NewSeconds && r.OverrideReason != "" && r.Ship != projectkind.JournalMdShip {
+			overLine(r.ApprovedSeconds)
 		}
 	}
 	return strings.Join(lines, "\n")

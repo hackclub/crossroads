@@ -349,6 +349,7 @@ const (
 	ShipEventKindRejection       ShipEventKind = "rejection"
 	ShipEventKindReopened        ShipEventKind = "reopened"
 	ShipEventKindTimeUpdated     ShipEventKind = "time_updated"
+	ShipEventKindNote            ShipEventKind = "note"
 )
 
 func (e *ShipEventKind) Scan(src interface{}) error {
@@ -397,7 +398,8 @@ func (e ShipEventKind) Valid() bool {
 		ShipEventKindFinalApproval,
 		ShipEventKindRejection,
 		ShipEventKindReopened,
-		ShipEventKindTimeUpdated:
+		ShipEventKindTimeUpdated,
+		ShipEventKindNote:
 		return true
 	}
 	return false
@@ -415,6 +417,7 @@ func AllShipEventKindValues() []ShipEventKind {
 		ShipEventKindRejection,
 		ShipEventKindReopened,
 		ShipEventKindTimeUpdated,
+		ShipEventKindNote,
 	}
 }
 
@@ -1045,6 +1048,16 @@ type HcbSetting struct {
 	UpdatedAt         time.Time
 }
 
+type JournalEntry struct {
+	ID           int64
+	ProjectID    int64
+	Title        string
+	Body         string
+	Seconds      int32
+	SubmissionID *int64
+	CreatedAt    time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -1123,6 +1136,10 @@ type Project struct {
 	Category            *string
 	RepoLanguage        *string
 	Hardware            bool
+	MovedByReviewerAt   *time.Time
+	JournalMode         *string
+	JournalsLiveAt      *time.Time
+	JournalModeFixedAt  *time.Time
 }
 
 type ProjectActivity struct {
@@ -1324,11 +1341,13 @@ type RobertProject struct {
 }
 
 type RoleInvite struct {
-	ID        int64
-	Email     string
-	Role      UserRole
-	InvitedBy *int64
-	CreatedAt time.Time
+	ID                int64
+	Email             string
+	Role              UserRole
+	InvitedBy         *int64
+	CreatedAt         time.Time
+	CanReview         bool
+	CanHardwareReview bool
 }
 
 type Session struct {
@@ -1494,6 +1513,9 @@ type Submission struct {
 	Changes            *string
 	CountedAt          time.Time
 	Offering           bool
+	Journal            bool
+	JournalRepo        *string
+	JournalCommit      *string
 }
 
 type UsageEvent struct {
@@ -1544,4 +1566,5 @@ type User struct {
 	LegalNameCustomized    bool
 	HcaFirstName           string
 	HcaLastName            string
+	CanHardwareReview      bool
 }

@@ -65,6 +65,7 @@ const (
 	handWritten   = "a hand-written tool in mcp.go covers it"
 	browserOnly   = "browser only"
 	tokenSafety   = "access tokens can't see or make access tokens"
+	journalOnSite = "a journal is its maker's own account of their work, so it's written on the site"
 	uiBookkeeping = "the site's own bookkeeping, not something a person does"
 )
 
@@ -109,6 +110,9 @@ var mcpCatalog = map[string]mcpEntry{
 	"DELETE /api/access-tokens/{tokenID}":            {why: tokenSafety},
 	"GET /api/assistant-prompts/{name}":              {why: "the server's prompts (prompts/get) are the same text"},
 	"POST /api/uploads":                              {why: "uploads are files, not JSON; link a public image instead"},
+	"DELETE /api/uploads":                            {why: "the journal editor's: it deletes files uploaded there"},
+	"GET /api/journal-md/{sha}":                      {why: "a file in a public GitHub repo, which the review page reads"},
+	"GET /api/journal-md/{sha}/html":                 {why: "a file in a public GitHub repo, which the review page reads"},
 	"GET /api/people/random":                         {why: uiBookkeeping},
 	"GET /api/onboarding":                            {why: uiBookkeeping},
 	"POST /api/onboarding":                           {why: "getting started is for the person themselves, on the site"},
@@ -125,9 +129,12 @@ var mcpCatalog = map[string]mcpEntry{
 	"DELETE /api/admin/hcb/connection":               {why: browserOnly + ": connecting and disconnecting HCB stays with a person on the site"},
 
 	// Projects, past what mcp.go's tools do.
-	"DELETE /api/projects/{projectID}": {why: "deleting a project stays on the site: a token made for editing projects shouldn't be able to"},
+	"DELETE /api/projects/{projectID}":                   {why: "deleting a project stays on the site: a token made for editing projects shouldn't be able to"},
+	"POST /api/projects/{projectID}/journal":             {why: journalOnSite},
+	"PATCH /api/projects/{projectID}/journal/{entryID}":  {why: journalOnSite},
+	"DELETE /api/projects/{projectID}/journal/{entryID}": {why: journalOnSite},
 	"POST /api/projects/{projectID}/submissions/{submissionID}/recount": {tool: "recount_ship", scope: auth.ScopeShip,
-		desc: "Adds the Hackatime time tracked since shipping to a ship that's still waiting for its first review. It keeps its place in the queue."},
+		desc: "Adds the time tracked on Hackatime, or written up in its journal, since shipping to a ship that's still waiting for its first review. It keeps its place in the queue."},
 	"GET /api/projects/{projectID}/timelapses": {tool: "list_project_timelapses", scope: auth.ScopeRead,
 		desc: "The project's Lapse timelapses as reviewers will find them: public ones on its Hackatime projects, and the ones linked to it. Their time counts through Hackatime, not on top of it."},
 	"POST /api/projects/{projectID}/timelapses": {tool: "link_project_timelapse", scope: auth.ScopeWrite,
@@ -214,7 +221,7 @@ var mcpCatalog = map[string]mcpEntry{
 		desc:   "Claims the next ship in a queue for the reviewer, for 30 minutes, and says which. Nothing left answers no content.",
 		fields: map[string]map[string]any{"stage": {"enum": []string{"review", "hardware", "fraud", "hardware_fraud", "hq"}}}},
 	"POST /api/review/submissions/{submissionID}": {tool: "review_decide", scope: auth.ScopeReviewWrite, confirm: true, required: []string{"action", "stage"},
-		desc:   "Records the reviewer's decision on a ship they've claimed. The reviewer decides, having tried the project themselves: never decide for them, and never approve hours they haven't checked. stage is the ship's current status, from review_get_ship. A rejection needs feedback, written for the maker. reviewer_feedback is HQ's, for the reviewer who approved the ship, when signing off or rejecting at awaiting_hq.",
+		desc:   "Records the reviewer's decision on a ship they've claimed. The reviewer decides, having tried the project themselves: never decide for them, and never approve hours they haven't checked. stage is the ship's current status, from review_get_ship. A rejection needs feedback, written for the maker. reviewer_feedback is HQ's, for the reviewer who approved the ship, when signing off or rejecting at awaiting_hq. A JOURNAL.md ship claims no time: approving it needs approved_seconds, the hours the reviewer counted, and override_reason, how they counted them.",
 		fields: map[string]map[string]any{"action": {"enum": []string{"approve", "reject", "send_back", "fraud_check"}}}},
 	"POST /api/review/submissions/{submissionID}/claim":   {tool: "review_claim_ship", scope: auth.ScopeReviewWrite, desc: "Claims an unreserved ship for the reviewer for 30 minutes, or renews their claim. Only the reviewer can accept a held offer on the site."},
 	"DELETE /api/review/submissions/{submissionID}/claim": {tool: "review_release_claim", scope: auth.ScopeReviewWrite, desc: "Lets go of a claimed ship."},
@@ -286,7 +293,7 @@ var mcpCatalog = map[string]mcpEntry{
 	"POST /api/admin/profile-reports/resolve": {tool: "admin_resolve_profile_reports", scope: auth.ScopeAdminWrite, confirm: true,
 		desc: "Resolves every open report of someone's profile; clear: true also empties their profile box."},
 	"PATCH /api/admin/users/{userID}": {tool: "admin_update_user", scope: auth.ScopeAdminWrite, confirm: true,
-		desc: "Changes someone's role, which review stages they can decide, or their Emporium access. Fields left out don't change. Superadmins can't be made or changed here."},
+		desc: "Changes someone's role, which review stages they can decide (can_review is software's first reviews, can_hardware_review hardware's), or their Emporium access. Fields left out don't change. Superadmins can't be made or changed here."},
 	"PATCH /api/admin/review-settings": {tool: "admin_update_review_settings", scope: auth.ScopeAdminWrite, confirm: true,
 		desc: "Changes the fraud check, pre-review and hard reject check settings. Fields left out don't change. auto_uphold_hard_rejects: hard rejects nobody checks within two days are upheld by themselves."},
 	"POST /api/admin/users/{userID}/boxes": {tool: "admin_grant_box", scope: auth.ScopeAdminWrite, confirm: true, desc: "Gives someone a box."},
@@ -295,7 +302,7 @@ var mcpCatalog = map[string]mcpEntry{
 	"POST /api/admin/users/{userID}/stamp-adjustments": {tool: "admin_adjust_tickets", scope: auth.ScopeAdminWrite, confirm: true, required: []string{"amount", "note"},
 		desc: "Adds tickets to someone (amount > 0) or takes them away (amount < 0), with a note saying why. It can take them below zero."},
 	"PUT /api/admin/roles-by-email": {tool: "admin_set_role_by_email", scope: auth.ScopeAdminWrite, confirm: true, required: []string{"email", "role"},
-		desc: "Gives whoever has that Hack Club email a role: now if they've signed in, or the first time they do. Not superadmin."},
+		desc: "Gives whoever has that Hack Club email a role: now if they've signed in, or the first time they do. Not superadmin. can_review (software) and can_hardware_review say which first reviews a reviewer gets; without either, a new one gets software's."},
 	"DELETE /api/admin/role-invites/{inviteID}": {tool: "admin_delete_role_invite", scope: auth.ScopeAdminWrite, confirm: true, desc: "Drops a role waiting for someone who hasn't signed in."},
 	"POST /api/admin/special-stamp-types":       {tool: "admin_create_special_stamp_type", scope: auth.ScopeAdminWrite, confirm: true, desc: "Adds a special stamp type."},
 	"PATCH /api/admin/special-stamp-types/{typeID}": {tool: "admin_update_special_stamp_type", scope: auth.ScopeAdminWrite, confirm: true,

@@ -21,6 +21,7 @@ import (
 
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -342,23 +343,49 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	if row.User.ID == viewer.ID {
 		return problem(http.StatusForbidden, "You can't undo a rejection of your own project.")
 	}
+	// A ship only goes back in review if its project's time still comes from
+	// where it claimed it (projectkind; the database checks too).
+	kind, ship := projectkind.Of(row.Project), projectkind.OfShip(row.Submission)
+	switch {
+	case kind.Makes(ship):
+	case kind == projectkind.HardwareUnchosen:
+		why := "A reviewer moved the project to hardware"
+		if row.Project.MovedByReviewerAt == nil {
+			why = "The project is from before journals"
+		}
+		why += ", so this ship can't go back in review until its maker picks how the project tracks its time."
+		if row.Project.ResubmitBlockedAt != nil { // frozen, so they can't
+			why += " Let them ship it again first, so they can."
+		}
+		return problem(http.StatusConflict, "%s", why)
+	case row.Project.MovedByReviewerAt == nil: // its maker, once the ship was rejected
+		return problem(http.StatusConflict, "The project's maker changed how it tracks its time since, so this ship can't go back in review.")
+	default:
+		return problem(http.StatusConflict, "A reviewer moved the project to %s, so this ship can't go back in review.", kind.Label())
+	}
 	// Its time went back to them when it was rejected, so another of their
 	// ships may have claimed it since: moved there with its Hackatime
 	// projects, or under a new name. Like shipping, ask Hackatime before
-	// taking any locks, and check the links didn't change meanwhile.
+	// taking any locks, and check the links didn't change meanwhile. A ship
+	// of journal time is checked against its entries instead, below.
+	journal := row.Submission.Journal
 	userLinks, err := a.Queries.ListHackatimeLinks(ctx, row.User.ID)
 	if err != nil {
 		return err
 	}
-	if !sameNames(projectLinks(userLinks, row.Project.ID), row.Submission.HackatimeProjects) {
-		return problem(http.StatusConflict, "Its Hackatime projects have changed since it was rejected, so they'll have to ship it again.")
-	}
-	totals, trouble, err := a.hackatimeTotals(r, &row.User, row.Project, row.Submission.HackatimeProjects, userLinks)
-	if err != nil {
-		return err
-	}
-	if trouble != "" {
-		return problem(http.StatusUnprocessableEntity, "Couldn't check their time on Hackatime, so it can't go back in review. Try again in a bit, or have them ship it again.")
+	var totals hackatimeTotals
+	if !journal {
+		if !sameNames(projectLinks(userLinks, row.Project.ID), row.Submission.HackatimeProjects) {
+			return problem(http.StatusConflict, "Its Hackatime projects have changed since it was rejected, so they'll have to ship it again.")
+		}
+		var trouble string
+		totals, trouble, err = a.hackatimeTotals(r, &row.User, row.Project, row.Submission.HackatimeProjects, userLinks)
+		if err != nil {
+			return err
+		}
+		if trouble != "" {
+			return problem(http.StatusUnprocessableEntity, "Couldn't check their time on Hackatime, so it can't go back in review. Try again in a bit, or have them ship it again.")
+		}
 	}
 	tx, err := a.Pool.Begin(ctx)
 	if err != nil {
@@ -401,7 +428,9 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 		FraudReviewerID: s.FraudReviewerID, FraudReviewedAt: s.FraudReviewedAt, HqReviewerID: s.HqReviewerID, HqReviewedAt: s.HqReviewedAt,
 		OverrideReason: s.OverrideReason, TechnicalFeatures: s.TechnicalFeatures, DeflationReason: s.DeflationReason,
 		ReturnedTo: s.ReturnedTo,
-	}); err != nil {
+	}); db.IsViolation(err, "submissions_match_kind") {
+		return problem(http.StatusConflict, "This project just changed. Please try again.")
+	} else if err != nil {
 		return err
 	}
 	if _, err := q.AddShipEvent(ctx, db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindReopened,
@@ -426,7 +455,17 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 		return err
 	}
 	accounted, _ := accountedFor(submissions)
-	if totals.unclaimed(accounted-int(s.NewSeconds), int(claimed)-int(s.NewSeconds)) < int(s.NewSeconds) {
+	if journal {
+		// Its entries were free to change while it was rejected, and one that
+		// changed let go of it (UpdateJournalEntry).
+		seconds, err := q.SubmissionJournalSeconds(ctx, &s.ID)
+		if err != nil {
+			return err
+		}
+		if seconds != int64(s.NewSeconds) {
+			return problem(http.StatusConflict, "Its journal entries have changed since it was rejected, so they'll have to ship it again.")
+		}
+	} else if totals.unclaimed(accounted-int(s.NewSeconds), int(claimed)-int(s.NewSeconds)) < int(s.NewSeconds) {
 		return problem(http.StatusConflict, "Some of its time has been claimed since, by another of their ships, so they'll have to ship it again.")
 	}
 	var restored int64

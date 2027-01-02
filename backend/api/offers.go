@@ -360,7 +360,8 @@ func (a *API) reviewNotify(w http.ResponseWriter, r *http.Request) {
 
 // setReviewNotify is PUT /review/notify {"stages": ["review"], "dm": false}:
 // turns being told about new ships on for those queues (review, hardware),
-// or off with none. Only for people who can decide first reviews.
+// or off with none. Each queue is only for people who can decide its first
+// reviews.
 func (a *API) setReviewNotify(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	var body struct {
@@ -376,8 +377,10 @@ func (a *API) setReviewNotify(w http.ResponseWriter, r *http.Request) {
 	case slices.ContainsFunc(body.Stages, func(s string) bool { return !slices.Contains(offerStages, s) }):
 		respond.Error(w, http.StatusUnprocessableEntity, "stages can be any of "+strings.Join(offerStages, ", ")+".")
 		return
-	case len(body.Stages) > 0 && !permissionsOf(reviewer).Review:
-		respond.Error(w, http.StatusForbidden, "You can't decide ships at review, so there's nothing to tell you about.")
+	case slices.ContainsFunc(body.Stages, func(s string) bool {
+		return !permissionsOf(reviewer).canDecide(db.SubmissionStatusPending, s == offerStage(true))
+	}):
+		respond.Error(w, http.StatusForbidden, "You can't decide ships in that queue, so there's nothing to tell you about.")
 		return
 	}
 	if body.Stages == nil {
@@ -462,7 +465,7 @@ func (a *API) respondToOffer(ctx context.Context, reviewer *db.User, id int64, a
 		if err != nil {
 			return s, err
 		}
-		if !permissionsOf(&current).Review || !permissionsOf(reviewer).Review {
+		if !permissionsOf(&current).canDecide(s.Status, row.Hardware) || !permissionsOf(reviewer).canDecide(s.Status, row.Hardware) {
 			return s, problem(http.StatusForbidden, "You can't decide ships at review.")
 		}
 		if offer.State == db.ReviewOfferStateAccepted && !s.Offering && s.ClaimExpiresAt.After(time.Now()) {

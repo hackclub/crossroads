@@ -363,3 +363,109 @@ func TestShippedProjectsKeptTheOct30Start(t *testing.T) {
 		}
 	}
 }
+
+// Migration 89 leaves existing hardware projects for their makers to pick how
+// they track time, and software projects to choose the first time they become
+// hardware. Both keep their Hackatime links. Its rules then hold.
+func TestJournalsMigration(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	provider, closeDB, err := db.Migrator(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	if _, err := provider.DownTo(ctx, 88); err != nil {
+		t.Fatalf("migrating down: %v", err)
+	}
+	user := insertUser(t, pool, db.UserRoleParticipant)
+	reviewer := insertUser(t, pool, db.UserRoleAdmin)
+	hardware := insert(t, pool, `insert into projects (user_id, name, hardware) values ($1, 'Board', true)`, user)
+	ship := insert(t, pool, `insert into submissions (project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at)
+		values ($1, 'approved', '{board}', 3600, 3600, 3600, $2, now())`, hardware, reviewer)
+	software := insert(t, pool, `insert into projects (user_id, name) values ($1, 'Game')`, user)
+	if _, err := pool.Exec(ctx, `insert into project_hackatime_projects (user_id, hackatime_project, project_id) values ($1, 'board', $2), ($1, 'game', $3)`, user, hardware, software); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.UpTo(ctx, 89); err != nil {
+		t.Fatalf("migrating up: %v", err)
+	}
+	// state is a project's journal mode and how many links it has.
+	state := func(id int64) (mode *string, links int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, "select journal_mode, (select count(*) from project_hackatime_projects where project_id = $1) from projects where id = $1", id).Scan(&mode, &links); err != nil {
+			t.Fatal(err)
+		}
+		return mode, links
+	}
+	if m, links := state(software); m != nil || links != 1 {
+		t.Errorf("the software project: journal mode %v, %d links; want none chosen, and its link", m, links)
+	}
+	if m, links := state(hardware); m != nil || links != 1 {
+		t.Errorf("the hardware project: journal mode %v, %d links; want none picked yet, and its link", m, links)
+	}
+	_, err = pool.Exec(ctx, "insert into projects (user_id, name, hardware) values ($1, 'No mode', true)", user)
+	wantViolation(t, err, "projects_hardware_has_journal_mode")
+	var status string
+	if err := pool.QueryRow(ctx, "select status::text from submissions where id = $1", ship).Scan(&status); err != nil || status != "approved" {
+		t.Errorf("its approved ship: %q (%v)", status, err)
+	}
+	if _, err := pool.Exec(ctx, "update projects set name = 'Renamed' where id = $1", hardware); err != nil {
+		t.Errorf("renaming an old hardware project: %v", err)
+	}
+	_, err = pool.Exec(ctx, `insert into project_hackatime_projects (user_id, hackatime_project, project_id) values ($1, 'again', $2)`, user, hardware)
+	wantViolation(t, err, "project_hackatime_projects_software_only")
+	// Its maker picks once: with a Hackatime project linked, Lapse / Hackatime
+	// is for good.
+	if _, err := pool.Exec(ctx, "update projects set journal_mode = 'hackatime' where id = $1", hardware); err != nil {
+		t.Errorf("picking for an old hardware project: %v", err)
+	}
+	_, err = pool.Exec(ctx, "update projects set journal_mode = 'crossroads' where id = $1", hardware)
+	wantViolation(t, err, "projects_journal_mode_fixed")
+}
+
+// Migration 90 splits first reviews into software and hardware without taking
+// either from anyone: whoever could review, or was invited to, has both.
+func TestReviewersKeepBothKinds(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	provider, closeDB, err := db.Migrator(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	if _, err := provider.DownTo(ctx, 89); err != nil {
+		t.Fatalf("migrating down: %v", err)
+	}
+	first, fraud := insertUser(t, pool, db.UserRoleReviewer), insertUser(t, pool, db.UserRoleReviewer)
+	if _, err := pool.Exec(ctx, "update users set can_review = id = $1, can_fraud_review = id = $2 where id in ($1, $2)", first, fraud); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "insert into role_invites (email, role) values ('r@example.com', 'reviewer'), ('a@example.com', 'admin')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 90); err != nil {
+		t.Fatalf("migrating up: %v", err)
+	}
+	for _, c := range []struct {
+		who, query string
+		arg        any
+		want       bool
+	}{
+		{"a reviewer", "select can_review, can_hardware_review from users where id = $1", first, true},
+		{"a fraud-only reviewer", "select can_review, can_hardware_review from users where id = $1", fraud, false},
+		{"an invited reviewer", "select can_review, can_hardware_review from role_invites where email = $1", "r@example.com", true},
+		{"an invited admin", "select can_review, can_hardware_review from role_invites where email = $1", "a@example.com", false},
+	} {
+		var software, hardware bool
+		if err := pool.QueryRow(ctx, c.query, c.arg).Scan(&software, &hardware); err != nil {
+			t.Fatal(err)
+		}
+		if software != c.want || hardware != c.want {
+			t.Errorf("%s: software %v, hardware %v; want both %v", c.who, software, hardware, c.want)
+		}
+	}
+	_, err = pool.Exec(ctx, "insert into role_invites (email, role) values ('nothing@example.com', 'reviewer')")
+	wantViolation(t, err, "role_invites_reviewer_kinds")
+}

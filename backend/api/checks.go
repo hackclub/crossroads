@@ -22,6 +22,7 @@ import (
 	"github.com/scherepi/crossroads-backend/github"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/linkcheck"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/unified"
 )
 
@@ -65,6 +66,8 @@ type checkReport struct {
 	CommitSeconds   map[string]int
 	AfterLastCommit *int
 	CommitTimeError string
+	// A ship of journal time's entries (journals.go), for reviewers to read.
+	Journal []journalEntryJSON
 	// How long each outside service took to answer, by name. They're asked at
 	// the same time, so the slowest one is how long the checks took. The
 	// review page's response carries them in a Server-Timing header.
@@ -192,7 +195,9 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	} else {
 		close(statsDone)
 	}
-	if user.SlackID != nil {
+	// A ship of journal time has no Hackatime projects: Hackatime is only
+	// asked whether it flagged them.
+	if user.SlackID != nil && len(s.HackatimeProjects) > 0 {
 		ask("hackatime-ai", func() {
 			aiSeconds, aiErr = a.Hackatime.AISeconds(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
@@ -235,6 +240,8 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		report.HackatimeError = "They don't have Slack linked to their Hack Club account."
 	case statsErr != nil:
 		report.HackatimeError = statsErr.Error()
+	case s.Journal && len(s.HackatimeProjects) == 0:
+		report.HackatimeError = "This ship claims time from its journal, not Hackatime."
 	default:
 		report.Hackatime = &reviewHackatimeJSON{Seconds: stats.Seconds, Projects: []hackatimeProjectJSON{}, Convicted: stats.Convicted}
 		report.HackatimeUserID = stats.UserID
@@ -245,24 +252,51 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 			report.Hackatime.AISeconds = &aiSeconds
 		}
 	}
+	// A journal ship's time doesn't come from Hackatime, so one from someone
+	// Hackatime can't find isn't sent to the fraud check for it. It's still
+	// unusual, so reviewers get a note.
+	var noAccount *check
 	switch {
-	case report.Hackatime == nil:
+	// Hackatime is looked up by Slack ID, so without one we can't tell
+	// whether they have an account, or whether it's been flagged.
+	case s.Journal && user.SlackID == nil:
+		hackatimeCheck.Status, hackatimeCheck.Fraud = "inconclusive", false
+		hackatimeCheck.Summary = "Couldn't look them up: Hackatime is searched by Slack ID, and they have no Slack linked to their Hack Club account. This ship's time comes from a journal, not Hackatime, so this isn't fraud by itself, but it's unusual: worth a look."
+	case s.Journal && errors.Is(statsErr, hackatime.ErrNoAccount):
+		hackatimeCheck.Status, hackatimeCheck.Summary = "pass", "They have no Hackatime account, so it can't have flagged them."
+		noAccount = &check{ID: "hackatime_account", Name: "Has a Hackatime account", Status: "fail", Severity: "info",
+			Summary: "Hackatime has no account for their Slack ID. This ship's time comes from a journal, not Hackatime, so this isn't fraud by itself, but most Hack Club members have one: worth a look."}
+	case user.SlackID == nil || statsErr != nil:
 		hackatimeCheck.Status, hackatimeCheck.Summary = "inconclusive", "Couldn't ask Hackatime: "+report.HackatimeError
 		drop.Status, drop.Summary = "inconclusive", hackatimeCheck.Summary
 	default:
-		hackatimeCheck.Status = passIf(!report.Hackatime.Convicted)
-		if report.Hackatime.Convicted {
+		hackatimeCheck.Status = passIf(!stats.Convicted)
+		if stats.Convicted {
 			hackatimeCheck.Summary = "Hackatime has caught this account cheating (trust level red)."
 		}
 		// Heartbeats deleted after shipping are a sign of something to hide.
-		drop.Status = passIf(report.Hackatime.Seconds >= int(s.HackatimeSeconds)-60)
+		drop.Status = passIf(stats.Seconds >= int(s.HackatimeSeconds)-60)
 		if drop.Status == "fail" {
 			drop.Summary = fmt.Sprintf("Hackatime had %s on these projects when they shipped, and has %s now.",
-				hoursText(int(s.HackatimeSeconds)), hoursText(report.Hackatime.Seconds))
+				hoursText(int(s.HackatimeSeconds)), hoursText(stats.Seconds))
 		}
 	}
-	report.Checks = append(report.Checks, hackatimeCheck, drop)
-	report.Checks = append(report.Checks, lapseChecks(report.Lapse, project.Hardware)...)
+	report.Checks = append(report.Checks, hackatimeCheck)
+	if noAccount != nil {
+		report.Checks = append(report.Checks, *noAccount)
+	}
+	switch {
+	case projectkind.OfShip(s) == projectkind.JournalMdShip: // reviewers read its JOURNAL.md in the repo
+	case s.Journal:
+		if report.Journal, err = a.submissionJournal(ctx, s.ID); err != nil {
+			return report, err
+		}
+		report.Checks = append(report.Checks, journalPicturesCheck(report.Journal))
+	default:
+		report.Checks = append(report.Checks, drop)
+	}
+	// Only time from Hackatime is expected to have timelapses behind it.
+	report.Checks = append(report.Checks, lapseChecks(report.Lapse, project.Hardware && !s.Journal)...)
 
 	// The repo (Sidekick's D3 and G1).
 	repoCheck := check{ID: "repo_works", Name: "Repo link opens, and the repo is public", Severity: "fail"}
@@ -387,7 +421,18 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	if large.Status == "fail" {
 		large.Summary = fmt.Sprintf("This ship claims %s. Big ships always get a fraud check.", hoursText(int(s.NewSeconds)))
 	}
-	report.Checks = append(report.Checks, large)
+	// A JOURNAL.md ship claims no time: it's as big as the hours its reviewer
+	// approves, so there's nothing to check before that.
+	if projectkind.OfShip(s) != projectkind.JournalMdShip {
+		report.Checks = append(report.Checks, large)
+	} else if s.ApprovedSeconds != nil {
+		large.Name = fmt.Sprintf("Approved for %s or less", hoursText(int(settings.LargeShipSeconds)))
+		large.Status, large.Summary = passIf(*s.ApprovedSeconds <= settings.LargeShipSeconds), ""
+		if large.Status == "fail" {
+			large.Summary = fmt.Sprintf("The reviewer counted %s in its JOURNAL.md. Big ships always get a fraud check.", hoursText(int(*s.ApprovedSeconds)))
+		}
+		report.Checks = append(report.Checks, large)
+	}
 
 	// Daily totals since the window started, and the busiest day.
 	days, err := a.Queries.ListProjectDays(ctx, db.ListProjectDaysParams{ProjectID: project.ID, Since: since.UTC()})
@@ -406,7 +451,10 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		long.Summary = fmt.Sprintf("Hackatime counted %s on this project on %s (UTC). Check for keep-alive scripts or autotyping.",
 			hoursText(int(busiest.Seconds)), busiest.Day.Format("Jan 2"))
 	}
-	report.Checks = append(report.Checks, long)
+	// Hackatime's days say nothing about a journal's time.
+	if !s.Journal {
+		report.Checks = append(report.Checks, long)
+	}
 	report.Days = dailyTotals(days, report.GitHub, since)
 
 	// What the Unified YSWS DB needs.
@@ -433,6 +481,31 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	}
 	report.Checks = append(report.Checks, identity)
 	return report, nil
+}
+
+// journalPicturesCheck is whether every journal entry a ship claimed has a
+// picture, which the journaling guide asks for.
+func journalPicturesCheck(entries []journalEntryJSON) check {
+	c := check{ID: "journal_pictures", Name: "Every journal entry has a picture", Severity: "warn"}
+	without := 0
+	for _, e := range entries {
+		if !strings.Contains(e.Body, "![") && !strings.Contains(strings.ToLower(e.Body), "<img") {
+			without++
+		}
+	}
+	c.Status = passIf(without == 0)
+	switch {
+	case len(entries) == 1 && without == 1:
+		c.Summary = "Its 1 entry has no pictures."
+	case without == 1:
+		c.Summary = fmt.Sprintf("1 of its %d entries has no pictures.", len(entries))
+	case without > 1:
+		c.Summary = fmt.Sprintf("%d of its %d entries have no pictures.", without, len(entries))
+	}
+	if without > 0 {
+		c.Summary += " The journaling guide asks for lots of them."
+	}
+	return c
 }
 
 // templateReadmes are lines from the READMEs project generators write.

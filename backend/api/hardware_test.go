@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/scherepi/crossroads-backend/db"
 )
 
 type hardwareProject struct {
@@ -19,12 +21,8 @@ func TestHardwareProjects(t *testing.T) {
 	user := e.newUser(t, "U1")
 
 	// A hardware project ships without a category, and can't be given one.
-	body := projectNamed("stand", "ht-stand")
-	body["repo_url"] = "https://github.com/dev-example/cad-stand"
-	body["hardware"] = true
-	delete(body, "category")
-	p := e.createProject(t, user, body)
-	path := "/api/projects/" + itoa(p.ID)
+	p := e.newHardware(t, user, "cad-stand", false)
+	path := "/api/projects/" + itoa(p)
 	var got hardwareProject
 	e.mustCall(t, user, http.StatusOK, "GET", path, nil, &got)
 	if !got.Hardware || got.Category != nil {
@@ -36,26 +34,22 @@ func TestHardwareProjects(t *testing.T) {
 	}
 
 	// Shipping works out that its repo is only CAD.
-	e.submitHours(t, user, "U1", p, "ht-stand", 3600)
+	e.shipJournal(t, user, p, 3600)
 	e.mustCall(t, user, http.StatusOK, "GET", path, nil, &got)
 	if !got.Hardware || got.Category == nil || *got.Category != "cad" {
 		t.Errorf("after shipping a CAD-only repo: %+v", got)
 	}
 
 	// A board with firmware isn't.
-	body = projectNamed("board", "ht-board")
-	body["repo_url"] = "https://github.com/dev-example/pcb-board"
-	body["hardware"] = true
-	delete(body, "category")
-	board := e.createProject(t, user, body)
-	e.submitHours(t, user, "U1", board, "ht-board", 3600)
-	e.mustCall(t, user, http.StatusOK, "GET", "/api/projects/"+itoa(board.ID), nil, &got)
+	board := e.newHardware(t, user, "pcb-board", false)
+	e.shipJournal(t, user, board, 3600)
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/projects/"+itoa(board), nil, &got)
 	if !got.Hardware || got.Category != nil {
 		t.Errorf("after shipping a board: %+v", got)
 	}
 
 	// Switching either way clears the category.
-	body = projectNamed("racer", "ht-racer")
+	body := projectNamed("racer")
 	body["category"] = "game"
 	racer := e.createProject(t, user, body)
 	racerPath := "/api/projects/" + itoa(racer.ID)
@@ -77,12 +71,8 @@ func TestHardwareQueue(t *testing.T) {
 	shipHardware := func(slackID, repo string) (ship, project int64) {
 		t.Helper()
 		user := e.newUser(t, slackID)
-		body := projectNamed("p-"+slackID, "ht-"+slackID)
-		body["repo_url"] = "https://github.com/dev-example/" + repo
-		body["hardware"] = true
-		delete(body, "category")
-		p := e.createProject(t, user, body)
-		return e.submitHours(t, user, slackID, p, "ht-"+slackID, 3600), p.ID
+		p := e.newHardware(t, user, repo, false)
+		return e.shipJournal(t, user, p, 3600), p
 	}
 	board, boardProject := shipHardware("U2", "pcb-board")
 	stand, _ := shipHardware("U3", "cad-stand")
@@ -146,8 +136,9 @@ func TestHardwareQueue(t *testing.T) {
 		t.Errorf("Next in software CAD: got %d, want nothing", got)
 	}
 
-	// A reviewer moves a ship that's in the wrong queue, and its maker is
-	// told. Moving it clears its category.
+	// A reviewer moves a project that's the wrong kind, and its ship waiting
+	// for review moves with it; its maker is told. Moving it clears its
+	// category; its Hackatime projects stay linked, unused while it's hardware.
 	path := "/api/review/projects/" + itoa(softwareProject)
 	var moved hardwareProject
 	e.mustCall(t, ana, http.StatusOK, "PATCH", path, map[string]any{"hardware": true}, &moved)
@@ -166,20 +157,24 @@ func TestHardwareQueue(t *testing.T) {
 	e.mustCall(t, ana, http.StatusOK, "GET", "/api/review/submissions/"+itoa(software), nil, &detail)
 	var notes []string
 	for _, ev := range detail.Events {
-		if ev.Kind == "comment" && ev.Message != nil {
+		if ev.Kind == "note" && ev.Message != nil {
 			notes = append(notes, *ev.Message)
 		}
 	}
 	if want := []string{
-		"A reviewer changed the project to Hardware (it was Software).",
-		"A reviewer changed the project to Software (it was Hardware) and the category to Game.",
+		"A reviewer moved this project and this ship from software to hardware. Ship #1 is still reviewed on its time from Hackatime (ht-U1).",
+		"A reviewer moved this project and this ship from hardware to software. Ship #1 is still reviewed on its time from Hackatime (ht-U1).",
 	}; !slices.Equal(notes, want) {
 		t.Errorf("notes to the maker: %q", notes)
 	}
 
-	// A board moved to software has no category until a reviewer picks one.
-	e.mustCall(t, ana, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false}, &moved)
-	if moved.Hardware || moved.Category != nil {
+	// A board moved to software needs a category, or it couldn't ship.
+	var refused apiError
+	if status := e.call(t, ana, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false}, &refused); status != http.StatusUnprocessableEntity || !strings.Contains(refused.Error, "Pick a category") {
+		t.Errorf("moving the board to software without a category: %d %q", status, refused.Error)
+	}
+	e.mustCall(t, ana, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false, "category": "other"}, &moved)
+	if moved.Hardware || moved.Category == nil || *moved.Category != "other" {
 		t.Errorf("the board after moving to software: %+v", moved)
 	}
 }
@@ -315,5 +310,80 @@ func TestHardwareRepoEvidence(t *testing.T) {
 	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(software), nil, &detail)
 	if detail.Hardware != nil {
 		t.Errorf("a software ship has hardware evidence: %+v", detail.Hardware)
+	}
+}
+
+// First reviews of software and hardware are separate permissions: each
+// reviewer decides only their own kind, and is never handed the other.
+func TestSoftwareAndHardwareReviewers(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	setKinds := func(u *db.User, software, hardware bool) {
+		t.Helper()
+		if _, err := e.pool.Exec(context.Background(), "update users set can_review = $2, can_hardware_review = $3 where id = $1", u.ID, software, hardware); err != nil {
+			t.Fatal(err)
+		}
+		u.CanReview, u.CanHardwareReview = software, hardware
+	}
+	sw, hw := e.newStageReviewer(t, "USW", false, false, false), e.newStageReviewer(t, "UHW", false, false, false)
+	setKinds(sw, true, false)
+	setKinds(hw, false, true)
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+
+	maker, other := e.newUser(t, "UMAKER"), e.newUser(t, "UMAKER2")
+	game := e.createProject(t, maker, projectNamed("game", "ht-game"))
+	board := e.createProject(t, other, hardwareNamed("board", "ht-board"))
+	gameShip := e.submitHours(t, maker, "UMAKER", game, "ht-game", 3600)
+	boardShip := e.submitHours(t, other, "UMAKER2", board, "ht-board", 3600)
+
+	// next is the ship Next gives, or 0 for none.
+	next := func(u *db.User, stage string) int64 {
+		t.Helper()
+		var got struct {
+			SubmissionID int64 `json:"submission_id"`
+		}
+		if status := e.call(t, u, "POST", "/api/review/next", map[string]any{"stage": stage}, &got); status != http.StatusOK && status != http.StatusNoContent {
+			t.Fatalf("Next in %s: got %d", stage, status)
+		}
+		return got.SubmissionID
+	}
+	for _, c := range []struct {
+		who          *db.User
+		mine, theirs int64
+		stage, not   string
+	}{{sw, gameShip, boardShip, "review", "hardware"}, {hw, boardShip, gameShip, "hardware", "review"}} {
+		if e.detail(t, c.who, c.theirs).CanDecide || !e.detail(t, c.who, c.mine).CanDecide {
+			t.Errorf("the %s reviewer can decide the wrong ships", c.stage)
+		}
+		e.mustCall(t, c.who, http.StatusForbidden, "POST", "/api/review/next", map[string]any{"stage": c.not}, nil)
+		e.mustCall(t, c.who, http.StatusForbidden, "POST", "/api/review/submissions/"+itoa(c.theirs)+"/claim", nil, nil)
+		if status, _ := e.decide(t, c.who, c.theirs, map[string]any{"action": "reject", "feedback": "No."}); status != http.StatusForbidden {
+			t.Errorf("the %s reviewer deciding the other kind: got %d, want 403", c.stage, status)
+		}
+		if got := next(c.who, c.stage); got != c.mine {
+			t.Errorf("Next in %s: got %d, want %d", c.stage, got, c.mine)
+		}
+	}
+
+	// Moving a ship to the queue they don't review lets go of it, so whoever
+	// does can take it.
+	e.mustCall(t, sw, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(game.ID), map[string]any{"hardware": true}, nil)
+	e.mustCall(t, hw, http.StatusOK, "POST", "/api/review/submissions/"+itoa(gameShip)+"/claim", nil, nil)
+	e.mustCall(t, hw, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(game.ID), map[string]any{"hardware": false, "category": "game"}, nil)
+	if got := next(sw, "review"); got != gameShip {
+		t.Errorf("Next in review after it moved back: got %d, want %d", got, gameShip)
+	}
+
+	// A ship sent back to someone who no longer reviews its kind isn't handed
+	// to them.
+	if status, result := e.decide(t, sw, gameShip, map[string]any{"action": "approve"}); status != http.StatusOK {
+		t.Fatalf("approving the game: %d %q", status, result.Error)
+	}
+	if status, result := e.decide(t, hq, gameShip, map[string]any{"action": "send_back", "internal_notes": "Look again."}); status != http.StatusOK {
+		t.Fatalf("sending it back: %d %q", status, result.Error)
+	}
+	setKinds(sw, false, true)
+	if got := next(sw, "hardware"); got != 0 {
+		t.Errorf("Next in hardware with a software ship sent back to them: got %d, want nothing", got)
 	}
 }

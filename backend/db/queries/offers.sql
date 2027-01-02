@@ -24,7 +24,7 @@ select
         select 1 from review_waiters w join users u on u.id = w.user_id
         where w.user_id = o.user_id
             and (case when p.hardware then 'hardware' else 'review' end) = any (w.stages)
-            and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and u.can_review))
+            and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and case when p.hardware then u.can_hardware_review else u.can_review end))
             and not exists (
                 select 1 from submissions busy
                 where busy.claimed_by = w.user_id and busy.id <> s.id
@@ -56,7 +56,7 @@ join users u on u.id = w.user_id
 where sqlc.arg(stage)::text = any (w.stages)
     and w.seen_at > statement_timestamp() - make_interval(secs => sqlc.arg(live_seconds)::int)
     and w.user_id <> sqlc.arg(owner_id)::bigint
-    and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and u.can_review))
+    and (u.role in ('admin', 'superadmin') or (u.role = 'reviewer' and case when sqlc.arg(stage)::text = 'hardware' then u.can_hardware_review else u.can_review end))
     and not exists (
         select 1 from submissions busy
         where busy.claimed_by = w.user_id and busy.claim_expires_at > statement_timestamp()
@@ -123,7 +123,8 @@ update submissions set offering = false where id = $1;
 -- name: GetOfferToAnswer :one
 -- An offer, for whoever it was made to to accept or pass. answerable is
 -- false once it's been answered or has run out.
-select sqlc.embed(review_offers), (review_offers.state = 'offered' and review_offers.expires_at > clock_timestamp())::boolean as answerable
+select sqlc.embed(review_offers), (review_offers.state = 'offered' and review_offers.expires_at > clock_timestamp())::boolean as answerable,
+    (select p.hardware from submissions s join projects p on p.id = s.project_id where s.id = review_offers.submission_id)::boolean as hardware
 from review_offers
 where review_offers.id = $1 and review_offers.user_id = $2
 for update;

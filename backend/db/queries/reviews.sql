@@ -54,6 +54,8 @@ select
     submissions.status,
     submissions.hackatime_projects,
     submissions.new_seconds,
+    submissions.journal,
+    submissions.journal_commit,
     submissions.approved_seconds,
     submissions.submitted_at,
     submissions.reviewed_at,
@@ -129,7 +131,8 @@ group by submissions.status, projects.hardware;
 -- only software ones; if categories or languages are, only ships in one of
 -- them ('' is none: uncategorized, or no language known). Either way except
 -- their own claim and ships sent back to them, which are theirs to finish
--- whatever they are.
+-- whatever they are, as long as they can still decide that kind
+-- (can_software, can_hardware).
 -- SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 update submissions set claimed_by = sqlc.arg(user_id), claim_expires_at = now() + interval '30 minutes'
 where submissions.id = (
@@ -139,6 +142,7 @@ where submissions.id = (
         -- Keep the reservation through the first tick and between offers.
         and not (s.status = 'pending' and s.offering)
         and p.user_id <> sqlc.arg(user_id)
+        and case when p.hardware then sqlc.arg(can_hardware)::boolean else sqlc.arg(can_software)::boolean end
         and (s.claimed_by is null or s.claimed_by = sqlc.arg(user_id) or s.claim_expires_at <= now())
         and (s.returned_to is null or s.returned_to = sqlc.arg(user_id))
         and (
@@ -181,6 +185,13 @@ returning *;
 -- name: ReleaseClaim :execrows
 update submissions set claimed_by = null, claim_expires_at = null
 where id = sqlc.arg(id) and (claimed_by = sqlc.arg(user_id) or sqlc.arg(anyone)::boolean);
+
+-- name: ReleaseForMove :exec
+-- A ship that moved to the other queue goes back in it for anyone who reviews
+-- there: nobody holds it, and it isn't waiting for the reviewer it was sent
+-- back to, who may not review that queue.
+update submissions set claimed_by = null, claim_expires_at = null, returned_to = null
+where id = $1;
 
 -- name: SkipSubmission :exec
 insert into review_skips (user_id, submission_id) values ($1, $2)
